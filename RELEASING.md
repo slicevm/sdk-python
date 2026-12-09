@@ -75,10 +75,17 @@ published runtime release. So the version bump comes first, through a pull reque
 - Each project has a trusted publisher: owner `slicevm`, repository `sdk-python`, workflow
   `release.yml`, environment `pypi`. No token is stored. Renaming `release.yml` or the environment
   breaks publishing until the publishers are updated.
-- Before the first release, add a **pending** trusted publisher for each project name on
-  pypi.org (Your account, Publishing, Add a new pending publisher): `slicevm`, `slicevm-cli`,
-  `slicevm-mcp`, `slicevm-langchain`, `slicevm-openai-agents`. The first upload creates the project;
-  no manual upload or token is needed.
+- A new project starts with a **pending** trusted publisher (pypi.org, Your account, Publishing,
+  Add a new pending publisher, GitHub, the values above); its first upload creates the project. No
+  manual upload or token is needed. PyPI allows one pending publisher per configuration at a time,
+  so several new projects are created in rounds: add the pending publisher for the first one, run
+  the release (the upload stops at the next new project with `400 Bad Request`), add the next
+  pending publisher, re-run the failed `publish` job (files already on PyPI are skipped), and so on.
+  Files upload in name order, wheels before sdists.
+- 0.16.2 (2026-12-09) was the first release: all five projects created in five rounds this way,
+  every file with an attestation; `published-smoke` passed on Linux, macOS arm64, macOS x64 and
+  Windows.
+- To add a package later: one pending publisher with the values above, then a normal release.
 - The `pypi` environment requires a maintainer's approval and only deploys from `main`.
 
 ## macOS signing
