@@ -1,0 +1,41 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "slicevm"
+version = "0.16.2"
+description = "Python SDK for Slice sandboxes: run untrusted JavaScript and TypeScript locally through the slice binary or on Slice Cloud."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Slice Runtime Team" }]
+keywords = ["slice", "sandbox", "ai", "agents", "code-execution", "typescript", "javascript", "mcp"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Security",
+  "Topic :: Software Development :: Libraries",
+  "Typing :: Typed",
+]
+# No runtime dependencies. Local mode needs the binary: pip install "slicevm[local]".
+dependencies = []
+
+[project.optional-dependencies]
+local = ["slicevm-cli>=0.16.2,<0.17"]
+
+[project.urls]
+Homepage = "https://slicevm.com"
+Documentation = "https://slicevm.com/docs/cloud/sdk/"
+Source = "https://github.com/slicevm/sdk-python/tree/main/packages/sdk"
+Issues = "https://github.com/slicevm/sdk-python/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/slicevm"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "README.md", "LICENSE", "pyproject.toml"]

@@ -1,0 +1,87 @@
+name: published-smoke
+
+# Installs the published PyPI packages on every supported platform and runs them, the way a user
+# would with uvx and pip. Run it after each release (Actions, published-smoke, Run workflow) or by
+# opening a pull request that changes this file.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "slicevm-cli (runtime) version to test (default: latest on PyPI)"
+        required: false
+        default: latest
+      libs_version:
+        description: "slicevm and slicevm-mcp (libs) version to test (default: latest on PyPI)"
+        required: false
+        default: latest
+  pull_request:
+    paths: [".github/workflows/published-smoke.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # linux-x64-gnu, darwin-arm64, darwin-x64, win32-x64-msvc (packages/platforms.json)
+        os: [ubuntu-24.04, macos-15, macos-15-intel, windows-2025]
+    defaults:
+      run:
+        shell: bash
+    env:
+      V: ${{ inputs.version || 'latest' }}
+      L: ${{ inputs.libs_version || 'latest' }}
+      HAS_SLICE_KEY: ${{ secrets.SLICE_API_KEY != '' }}
+    steps:
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: false
+
+      - name: Resolve versions
+        run: |
+          latest() { curl -fsS "https://pypi.org/pypi/$1/json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])'; }
+          if [ "$V" = latest ]; then V="$(latest slicevm-cli)"; fi
+          if [ "$L" = latest ]; then L="$(latest slicevm)"; fi
+          echo "V=$V" >> "$GITHUB_ENV"
+          echo "L=$L" >> "$GITHUB_ENV"
+          echo "testing slicevm-cli $V and slicevm $L on $RUNNER_OS $RUNNER_ARCH"
+
+      - name: uvx --from slicevm-cli slice --version
+        run: |
+          out="$(uvx --from "slicevm-cli==$V" slice --version)"
+          echo "$out"
+          echo "$out" | grep -q "$V"
+
+      - name: slice run
+        run: |
+          mkdir -p smoke && cd smoke
+          printf 'const xs: number[] = [1, 2, 3];\nconsole.log("sum", xs.reduce((a, b) => a + b, 0));\n' > app.ts
+          out="$(uvx --from "slicevm-cli==$V" slice run app.ts)"
+          echo "$out"
+          echo "$out" | grep -q "sum 6"
+
+      - name: slicevm[local] eval
+        run: |
+          uv run --no-project --with "slicevm[local]==$L" --with "slicevm-cli==$V" python -c "
+          from slicevm import Slice
+          with Slice(local=True) as s:
+              r = s.eval_sandbox('const xs: number[] = [10, 20, 30]; xs.reduce((a, b) => a + b, 0)')
+          print(r.ok, r.result)
+          assert r.result == 60, r
+          "
+
+      - name: uvx slicevm-mcp --local --smoke-test
+        run: uvx --from "slicevm-mcp==$L" --with "slicevm-cli==$V" slicevm-mcp --local --smoke-test
+
+      - name: uvx slicevm-mcp --smoke-test (cloud, only with the SLICE_API_KEY secret)
+        if: env.HAS_SLICE_KEY == 'true'
+        env:
+          SLICE_API_KEY: ${{ secrets.SLICE_API_KEY }}
+        run: uvx --from "slicevm-mcp==$L" slicevm-mcp --smoke-test

@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+wheels/
+dist-bin/
+.runtime/
+# Binaries are packed into wheels at release time, never committed.
+packages/cli/src/slicevm_cli/bin/
+python_sdk_plan.md

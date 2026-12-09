@@ -1,0 +1,9 @@
+# Every change needs a review from the owner. Workflows, release scripts and package manifests
+# decide what is published to PyPI, so they are listed explicitly.
+*                          @siktec-lab
+/.github/                  @siktec-lab
+/scripts/pypi/             @siktec-lab
+/packages/*/pyproject.toml @siktec-lab
+/packages/platforms.json   @siktec-lab
+/pyproject.toml            @siktec-lab
+/uv.lock                   @siktec-lab

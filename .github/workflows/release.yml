@@ -1,0 +1,211 @@
+name: release
+
+# Publishes the versions committed on main to PyPI. There are two groups
+# (scripts/pypi/sync_versions.py):
+#
+# - runtime: slicevm-cli, at the runtime version. When that version is not on PyPI yet, the binary
+#   is built for every target in packages/platforms.json from the runtime repository's release tag
+#   v<version> and packed into one wheel per platform, plus a fallback wheel without a binary.
+# - libs: slicevm, slicevm-mcp, slicevm-langchain, slicevm-openai-agents, at their own version on
+#   the same release line. A libs-only release builds no binaries and tests against the published
+#   runtime release.
+#
+# Versions are not typed inputs: merge the version bump first, then run this workflow from main.
+# Versions already on PyPI are skipped, so one run publishes whatever is new.
+#
+# Authentication: PyPI trusted publishing (OIDC). Each project trusts this workflow file and the
+# `pypi` environment; no PyPI token is stored anywhere. Every file gets a PEP 740 attestation.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and check only, do not publish (for testing workflow changes; a normal release does not need it)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    # The committed versions decide what is built and published. Runs from main only.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      libs: ${{ steps.read.outputs.libs }}
+      binaries: ${{ steps.read.outputs.binaries }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: read
+        name: Read and check the committed versions
+        run: |
+          python3 scripts/pypi/sync_versions.py --check
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/cli/pyproject.toml)"
+          libs="$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/sdk/pyproject.toml)"
+          for v in "$version" "$libs"; do
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unexpected version $v"; exit 1; }
+          done
+          # The runtime tag must exist either way: a libs-only release tests against its binary.
+          git ls-remote --exit-code --tags https://github.com/slicevm/slice "refs/tags/v$version" > /dev/null || { echo "slicevm/slice has no release tag v$version; release the runtime first"; exit 1; }
+          if curl -fsS -o /dev/null "https://pypi.org/pypi/slicevm-cli/$version/json"; then binaries=false; else binaries=true; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "libs=$libs" >> "$GITHUB_OUTPUT"
+          echo "binaries=$binaries" >> "$GITHUB_OUTPUT"
+          if [ "$binaries" = true ]; then
+            echo "Releasing slicevm-cli $version (built from v$version) and libs $libs"
+          else
+            echo "slicevm-cli $version is on PyPI; releasing libs $libs only"
+          fi
+
+  build:
+    # Only when slicevm-cli's version is not on PyPI yet. The same runners as the npm release.
+    needs: version
+    if: needs.version.outputs.binaries == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - triple: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04 # oldest supported glibc runner: the wheel's manylinux tag follows the binary
+            exe: slice
+          - triple: aarch64-apple-darwin
+            os: macos-15
+            exe: slice
+          - triple: x86_64-apple-darwin
+            os: macos-15-intel # native Intel runner, so the version check runs the binary as built
+            exe: slice
+          - triple: x86_64-pc-windows-msvc
+            os: windows-2022
+            exe: slice.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out runtime
+        uses: actions/checkout@v7
+        with:
+          repository: slicevm/slice
+          ref: v${{ needs.version.outputs.version }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: ${{ matrix.triple }}
+      # No build cache: release builds start clean, so nothing a build writes can feed a later release.
+      - name: Build
+        run: cargo build --release --locked -p slice-cli --target ${{ matrix.triple }}
+      - name: Check version
+        shell: bash
+        run: |
+          out="$(./target/${{ matrix.triple }}/release/${{ matrix.exe }} --version)"
+          echo "$out"
+          echo "$out" | grep -q "v${{ needs.version.outputs.version }}" || { echo "binary version does not match ${{ needs.version.outputs.version }}"; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: slice-${{ matrix.triple }}
+          path: target/${{ matrix.triple }}/release/${{ matrix.exe }}
+          if-no-files-found: error
+
+  verify:
+    # Builds, tests and checks everything. Dry runs end here, so they need no approval.
+    needs: [version, build]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # No cache in a release job.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: false
+      - uses: actions/download-artifact@v8
+        if: needs.version.outputs.binaries == 'true'
+        with:
+          path: dist-bin
+          pattern: slice-*
+      - name: Arrange binaries as dist-bin/<triple>/slice[.exe]
+        if: needs.version.outputs.binaries == 'true'
+        run: |
+          for d in dist-bin/slice-*; do mv "$d" "dist-bin/${d#dist-bin/slice-}"; done
+          find dist-bin -type f
+      - run: uv sync --locked
+      - run: uv run python scripts/pypi/sync_versions.py --check
+      - name: Build the libraries (wheel and sdist) and the slicevm-cli base wheel
+        env:
+          BINARIES: ${{ needs.version.outputs.binaries }}
+        run: |
+          mkdir -p dist
+          for p in sdk mcp langchain openai-agents; do uv build "packages/$p" -o dist; done
+          if [ "$BINARIES" = true ]; then uv build --wheel packages/cli -o dist; fi
+      - name: Pack the platform wheels
+        if: needs.version.outputs.binaries == 'true'
+        run: |
+          base="$(ls dist/slicevm_cli-*-py3-none-any.whl)"
+          uv run python scripts/pypi/build_cli_wheels.py --base "$base" --from dist-bin --out dist --strict
+      - name: Test against the binary in the linux wheel
+        if: needs.version.outputs.binaries == 'true'
+        run: |
+          mkdir -p .wheel-bin
+          unzip -q -o dist/slicevm_cli-*-manylinux_*_x86_64.whl 'slicevm_cli/bin/slice' -d .wheel-bin
+          bin="$PWD/.wheel-bin/slicevm_cli/bin/slice"
+          test -x "$bin" || { echo "the binary in the linux wheel is not executable"; exit 1; }
+          SLICE_TEST_BINARY="$bin" uv run pytest
+      - name: Test against the published runtime release
+        if: needs.version.outputs.binaries != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          bin="$(bash scripts/pypi/download_runtime.sh "$VERSION" .runtime)"
+          SLICE_TEST_BINARY="$bin" uv run pytest
+      - name: Install the built files in a clean environment and run them
+        env:
+          BINARIES: ${{ needs.version.outputs.binaries }}
+          VERSION: ${{ needs.version.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          uv venv -p 3.12 .venv-dist
+          if [ "$BINARIES" != true ]; then
+            # The runtime wheel comes from PyPI in a libs-only release.
+            uv pip install --python .venv-dist "slicevm-cli==$VERSION"
+          fi
+          uv pip install --python .venv-dist --find-links dist "slicevm[local]" slicevm-mcp slicevm-langchain slicevm-openai-agents
+          .venv-dist/bin/slice --version | grep -q "v$VERSION"
+          .venv-dist/bin/python -c "from slicevm import Slice; s = Slice(local=True); r = s.eval_sandbox('const xs: number[] = [10, 20, 30]; xs.reduce((a, b) => a + b, 0)'); s.close(); assert r.result == 60, r"
+          .venv-dist/bin/slicevm-mcp --local --smoke-test
+      - name: Check the files
+        run: |
+          uv run twine check --strict dist/*
+          ls -l dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pypi-dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    # Publishes exactly the files verify tested. Gated by the pypi environment.
+    if: ${{ !cancelled() && !inputs.dry_run && needs.version.result == 'success' && needs.verify.result == 'success' }}
+    needs: [version, verify]
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # trusted publishing and attestations
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pypi-dist
+          path: dist
+      - run: ls -l dist
+      # Files already on PyPI are skipped one by one, so a failed or partial run can be re-run.
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+          skip-existing: true

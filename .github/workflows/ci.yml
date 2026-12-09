@@ -1,0 +1,158 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # `test` is a required check on main; keep its name.
+  test:
+    # Against the runtime version of slicevm-cli, the lower bound of the libraries' ranges.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - run: uv run python scripts/check_text.py
+      - run: uv run python scripts/pypi/sync_versions.py --check
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run mypy
+      # A real runtime binary, so the local-mode integration tests run (they skip without one).
+      - name: Download slice binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/cli/pyproject.toml)"
+          if bin="$(bash scripts/pypi/download_runtime.sh "$v" .runtime)"; then
+            echo "SLICE_TEST_BINARY=$bin" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no runtime release v$v; local-mode tests will skip"
+          fi
+      - run: uv run pytest
+      - name: Build and check every package
+        run: |
+          for p in cli sdk mcp langchain openai-agents; do uv build "packages/$p" -o dist; done
+          uv run twine check --strict dist/*
+
+  test-os:
+    # Local mode on Windows and macOS: process handling and paths differ from Linux.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Download slice binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/cli/pyproject.toml)"
+          bin="$(bash scripts/pypi/download_runtime.sh "$v" .runtime)"
+          if command -v cygpath > /dev/null; then bin="$(cygpath -w "$bin")"; fi
+          echo "SLICE_TEST_BINARY=$bin" >> "$GITHUB_ENV"
+      - run: uv run pytest
+
+  test-python:
+    # The oldest supported Python for the core packages (slicevm-langchain needs 3.11, the
+    # workspace job covers it) and the newest one for everything.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.10"
+            core_only: true
+          - python: "3.13"
+            core_only: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Download slice binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/cli/pyproject.toml)"
+          echo "SLICE_TEST_BINARY=$(bash scripts/pypi/download_runtime.sh "$v" .runtime)" >> "$GITHUB_ENV"
+      - name: Test on Python ${{ matrix.python }}
+        env:
+          PY: ${{ matrix.python }}
+          CORE_ONLY: ${{ matrix.core_only }}
+        run: |
+          uv venv -p "$PY" .venv-py
+          if [ "$CORE_ONLY" = true ]; then
+            pkgs="packages/cli packages/sdk packages/mcp"
+          else
+            pkgs="packages/cli packages/sdk packages/mcp packages/langchain packages/openai-agents"
+          fi
+          args=""
+          for p in $pkgs; do args="$args -e $p"; done
+          # shellcheck disable=SC2086
+          uv pip install --python .venv-py $args pytest
+          # shellcheck disable=SC2086
+          .venv-py/bin/python -m pytest $pkgs
+
+  test-latest-runtime:
+    # Against the newest runtime release on the same line, which is what users of the
+    # libraries' ranges get. Skipped when that is the pinned one.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Find the newest runtime on the line
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^version = "\(.*\)"$/\1/p' packages/cli/pyproject.toml)"
+          line="${v%.*}"
+          latest="$(gh release list -R slicevm/slice --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName' \
+            | grep -E "^v${line//./\\.}\.[0-9]+$" | sed 's/^v//' | sort -V | tail -1)"
+          if [ -z "$latest" ] || [ "$latest" = "$v" ]; then
+            echo "newest runtime on $line is the pinned $v; the test job covers it"
+          else
+            echo "testing against runtime $latest (pinned $v)"
+            echo "version=$latest" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.latest.outputs.version != ''
+        with:
+          python-version: "3.12"
+      - name: Test
+        if: steps.latest.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LATEST: ${{ steps.latest.outputs.version }}
+        run: |
+          uv sync --locked
+          bin="$(bash scripts/pypi/download_runtime.sh "$LATEST" .runtime)"
+          SLICE_TEST_BINARY="$bin" uv run pytest

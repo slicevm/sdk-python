@@ -1,0 +1,67 @@
+[project]
+name = "slicevm-workspace"
+version = "0"
+description = "Python packages for the Slice JS/TS microVM runtime: slicevm, slicevm-cli, slicevm-mcp, slicevm-langchain, slicevm-openai-agents."
+requires-python = ">=3.11"
+license = "MIT"
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+slicevm = { workspace = true }
+slicevm-cli = { workspace = true }
+slicevm-mcp = { workspace = true }
+slicevm-langchain = { workspace = true }
+slicevm-openai-agents = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "slicevm",
+  "slicevm-cli",
+  "slicevm-mcp",
+  "slicevm-langchain",
+  "slicevm-openai-agents",
+  "pytest>=8.3",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "build>=1.2",
+  "twine>=6.0",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+src = ["packages/*/src", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "S", "PL", "C4", "PT"]
+ignore = [
+  "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR2004",
+  # subprocess with a resolved binary path and fixed arguments is the point of this repo.
+  "S603", "S607",
+  # urllib requests go to the configured https base URL.
+  "S310",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"packages/*/tests/**" = ["S101", "S105", "S106", "S108", "PLC0415", "PT011", "PT018", "E501", "E402", "SIM117", "PLW1510", "PLW0108"]
+"scripts/**" = ["S101", "T201"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+files = ["packages/sdk/src", "packages/cli/src", "packages/mcp/src", "packages/langchain/src", "packages/openai-agents/src", "scripts"]
+mypy_path = ["packages/sdk/src", "packages/cli/src", "packages/mcp/src", "packages/langchain/src", "packages/openai-agents/src"]
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["agents.*", "langchain_core.*"]
+follow_imports = "silent"
+
+[tool.pytest.ini_options]
+testpaths = ["packages"]
+addopts = "-ra --import-mode=importlib"

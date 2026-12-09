@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "slicevm-cli"
+version = "0.16.2"
+description = "The Slice JS/TS microVM runtime as a Python package: the slice command and its binary, no Rust toolchain needed."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+authors = [{ name = "Slice Runtime Team" }]
+keywords = ["slice", "runtime", "javascript", "typescript", "sandbox", "microvm", "mcp"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+  "Topic :: Software Development :: Interpreters",
+]
+
+[project.urls]
+Homepage = "https://slicevm.com"
+Documentation = "https://slicevm.com/docs/"
+Source = "https://github.com/slicevm/sdk-python/tree/main/packages/cli"
+Issues = "https://github.com/slicevm/sdk-python/issues"
+
+[project.scripts]
+slice = "slicevm_cli._main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/slicevm_cli"]
+# The binary is added per platform by scripts/pypi/build_cli_wheels.py, never from a checkout.
+exclude = ["src/slicevm_cli/bin"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "README.md", "LICENSE", "pyproject.toml"]
+exclude = ["src/slicevm_cli/bin"]

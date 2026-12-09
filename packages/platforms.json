@@ -1,0 +1,11 @@
+{
+  "$comment": "Single source of truth for the native targets: the same names and Rust triples as packages/platforms.json in slicevm/sdk. scripts/pypi/build_cli_wheels.py packs one slicevm-cli wheel per target; its platform tag comes from the binary (glibc or macOS minimum version). packages/cli/src/slicevm_cli/platforms.json is a copy (checked by sync_versions.py --check).",
+  "binaryName": "slice",
+  "repository": "https://github.com/slicevm/sdk-python",
+  "targets": [
+    { "target": "linux-x64-gnu", "os": "linux", "cpu": "x86_64", "libc": "glibc", "rustTriple": "x86_64-unknown-linux-gnu", "binaryFile": "slice" },
+    { "target": "darwin-arm64", "os": "darwin", "cpu": "arm64", "rustTriple": "aarch64-apple-darwin", "binaryFile": "slice" },
+    { "target": "darwin-x64", "os": "darwin", "cpu": "x86_64", "rustTriple": "x86_64-apple-darwin", "binaryFile": "slice" },
+    { "target": "win32-x64-msvc", "os": "win32", "cpu": "x86_64", "rustTriple": "x86_64-pc-windows-msvc", "binaryFile": "slice.exe" }
+  ]
+}

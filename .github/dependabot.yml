@@ -1,0 +1,19 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    # The slicevm* packages are versioned by the release process (scripts/pypi/sync_versions.py).
+    ignore:
+      - dependency-name: "slicevm*"
+    groups:
+      dev-dependencies:
+        patterns: ["*"]
