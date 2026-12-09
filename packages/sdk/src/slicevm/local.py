@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import weakref
@@ -72,7 +73,9 @@ class _McpSession:
     """One ``slice mcp`` process."""
 
     def __init__(self, binary: str, args: list[str]) -> None:
-        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        flags = 0
+        if sys.platform == "win32":
+            flags = subprocess.CREATE_NO_WINDOW
         try:
             self._child = subprocess.Popen(
                 [binary, "mcp", *args],
