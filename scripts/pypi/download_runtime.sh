@@ -19,7 +19,9 @@ esac
 mkdir -p "$dir"
 cd "$dir"
 gh release download "v$version" -R slicevm/slice -p "$asset" -p "$asset.sha256" --clobber >&2
-if command -v sha256sum > /dev/null; then sha256sum -c "$asset.sha256" >&2; else shasum -a 256 -c "$asset.sha256" >&2; fi
+# The Windows checksum file has CRLF line endings; drop the CR so the file name matches.
+tr -d '\r' < "$asset.sha256" > "$asset.sha256.lf"
+if command -v sha256sum > /dev/null; then sha256sum -c "$asset.sha256.lf" >&2; else shasum -a 256 -c "$asset.sha256.lf" >&2; fi
 case "$asset" in
   *.zip) unzip -oq "$asset" ;;
   *) tar -xzf "$asset" ;;
