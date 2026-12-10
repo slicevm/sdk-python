@@ -9,7 +9,8 @@ boundaries as critical.
 
 | Version | Supported |
 | :--- | :--- |
-| `0.16.x` (current) | Yes |
+| `0.17.x` (current) | Yes |
+| `< 0.17.0` | No, upgrade to the latest `0.17.x` |
 
 The packages form two version groups on one release line: `slicevm-cli` follows the runtime
 version, and the libraries have their own patch version. A fix ships as a new patch release of
