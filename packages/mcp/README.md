@@ -1,5 +1,7 @@
 # slicevm-mcp
 
+<!-- MCP Registry ownership check (registry.modelcontextprotocol.io); keep this line. mcp-name: io.github.slicevm/mcp -->
+
 Slice AI Code Mode as a [Model Context Protocol](https://modelcontextprotocol.io) server for
 Python environments: the same as `npx @slicevm/mcp`. Your agent gets a sandbox that runs untrusted
 TypeScript and JavaScript with deterministic fuel limits, a memory cage, deny-all networking and

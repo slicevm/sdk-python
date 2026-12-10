@@ -70,6 +70,19 @@ published runtime release. So the version bump comes first, through a pull reque
    Linux, macOS arm64, macOS x64 and Windows and runs `slice`, a `slicevm[local]` eval and the
    `slicevm-mcp` smoke test.
 
+## MCP Registry
+
+`slicevm-mcp` is listed in the MCP Registry (registry.modelcontextprotocol.io) next to the npm
+package, in the one entry `io.github.slicevm/mcp`. That entry is `packages/mcp/server.json` in
+[slicevm/sdk](https://github.com/slicevm/sdk) and is published from there; its PyPI package
+version is set by hand. The registry accepts a PyPI version only when its description contains
+`mcp-name: io.github.slicevm/mcp`, which the hidden comment at the top of
+`packages/mcp/README.md` provides (a test keeps it there). 0.17.1 is the first version with it.
+
+After a `slicevm-mcp` release, nothing has to change: the registry keeps listing the version
+named in server.json. To list a newer one, set it in server.json in slicevm/sdk; it is
+published with the next npm libs release.
+
 ## PyPI setup
 
 - Each project has a trusted publisher: owner `slicevm`, repository `sdk-python`, workflow

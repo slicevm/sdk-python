@@ -1946,7 +1946,7 @@ wheels = [
 
 [[package]]
 name = "slicevm"
-version = "0.17.0"
+version = "0.17.1"
 source = { editable = "packages/sdk" }
 
 [package.optional-dependencies]
@@ -1965,7 +1965,7 @@ source = { editable = "packages/cli" }
 
 [[package]]
 name = "slicevm-langchain"
-version = "0.17.0"
+version = "0.17.1"
 source = { editable = "packages/langchain" }
 dependencies = [
     { name = "langchain-core" },
@@ -1987,7 +1987,7 @@ provides-extras = ["local"]
 
 [[package]]
 name = "slicevm-mcp"
-version = "0.17.0"
+version = "0.17.1"
 source = { editable = "packages/mcp" }
 dependencies = [
     { name = "slicevm-cli" },
@@ -1998,7 +1998,7 @@ requires-dist = [{ name = "slicevm-cli", editable = "packages/cli" }]
 
 [[package]]
 name = "slicevm-openai-agents"
-version = "0.17.0"
+version = "0.17.1"
 source = { editable = "packages/openai-agents" }
 dependencies = [
     { name = "openai-agents" },
