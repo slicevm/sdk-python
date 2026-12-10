@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slicevm-mcp"
-version = "0.16.2"
+version = "0.17.0"
 description = "Slice MCP server: give an AI agent a JS/TS sandbox. Local through the slice binary, or a stdio bridge to Slice Cloud."
 readme = "README.md"
 license = "MIT"
@@ -23,7 +23,7 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Topic :: Security",
 ]
-dependencies = ["slicevm-cli>=0.16.2,<0.17"]
+dependencies = ["slicevm-cli>=0.17.1,<0.18"]
 
 [project.scripts]
 slicevm-mcp = "slicevm_mcp.cli:main"

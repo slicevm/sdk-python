@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slicevm-langchain"
-version = "0.16.2"
+version = "0.17.0"
 description = "LangChain tool for Slice: let a model run JavaScript or TypeScript in a sandbox, locally or on Slice Cloud."
 readme = "README.md"
 license = "MIT"
@@ -22,10 +22,10 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
   "Typing :: Typed",
 ]
-dependencies = ["slicevm>=0.16.2,<0.17", "langchain-core>=1.0,<2"]
+dependencies = ["slicevm>=0.17.0,<0.18", "langchain-core>=1.0,<2"]
 
 [project.optional-dependencies]
-local = ["slicevm[local]>=0.16.2,<0.17"]
+local = ["slicevm[local]>=0.17.0,<0.18"]
 
 [project.urls]
 Homepage = "https://slicevm.com"

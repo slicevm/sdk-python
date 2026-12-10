@@ -26,7 +26,7 @@ body:
     attributes:
       label: Package version
       description: Output of `pip show slicevm` (or the package you use)
-      placeholder: "0.16.2"
+      placeholder: "0.17.0"
     validations:
       required: true
 

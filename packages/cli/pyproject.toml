@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slicevm-cli"
-version = "0.16.2"
+version = "0.17.1"
 description = "The Slice JS/TS microVM runtime as a Python package: the slice command and its binary, no Rust toolchain needed."
 readme = "README.md"
 license = "MIT"
