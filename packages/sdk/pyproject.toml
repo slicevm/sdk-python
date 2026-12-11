@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slicevm"
-version = "0.17.0"
+version = "0.17.1"
 description = "Python SDK for Slice sandboxes: run untrusted JavaScript and TypeScript locally through the slice binary or on Slice Cloud."
 readme = "README.md"
 license = "MIT"

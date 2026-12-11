@@ -9,6 +9,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -208,3 +209,10 @@ def test_local_mode_serves_the_runtime_tools() -> None:
     replies = {r["id"]: r for r in (json.loads(line) for line in proc.stdout.splitlines() if line.strip())}
     payload = json.loads(replies[2]["result"]["content"][0]["text"])
     assert payload["ok"] is True and "42" in str(payload.get("returnJson") or payload.get("value"))
+
+
+def test_readme_names_the_mcp_registry_server() -> None:
+    # The MCP Registry lists slicevm-mcp under io.github.slicevm/mcp (server.json in slicevm/sdk)
+    # only when the PyPI description of the listed version contains this marker.
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    assert "mcp-name: io.github.slicevm/mcp" in readme
