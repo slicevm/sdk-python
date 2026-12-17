@@ -34,6 +34,17 @@ slice run app.ts                 # sum 6
 Every command: [Slice CLI reference](https://slicevm.com/docs/general/getting-started-and-cli/)
 and [Slice Cloud from the CLI](https://slicevm.com/docs/cloud/cli/).
 
+## Update
+
+```sh
+slice upgrade
+```
+
+`slice upgrade` checks PyPI for a newer `slicevm-cli` and updates it the way you installed it:
+`uv tool upgrade slicevm-cli` for `uv tool install`, `pipx upgrade slicevm-cli` for pipx. With
+pip it prints `pip install -U slicevm-cli` for you to run in the right environment, and `uvx`
+fetches the newest version on its next run. Before 0.17.2, update with those commands yourself.
+
 ## Supported platforms
 
 | Platform | Wheel tag |
