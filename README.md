@@ -98,7 +98,7 @@ print(res.ok, res.result, res.stdout)  # True 36 ['items: 1']
 ```
 
 Options, results, artifacts, errors and asyncio (`AsyncSlice`): [`slicevm`](packages/sdk) and the
-[Python docs](https://slicevm.com/docs/cloud/python/).
+[Python docs][slicevm-docs-cloud-python].
 
 ## For agents
 
@@ -148,14 +148,14 @@ with Slice() as slice:  # SLICE_API_KEY with functions:invoke
 ```
 
 Everything else (`slice.toml`, local testing, rollbacks, keys, CI):
-[Slice Cloud from the CLI](https://slicevm.com/docs/cloud/cli/).
+[Slice Cloud from the CLI][slicevm-docs-cloud-cli].
 
 ## Local or Slice Cloud
 
 | | Local (free) | [Slice Cloud](https://slicevm.com/pricing/) |
 | :--- | :--- | :--- |
 | Install | `pip install "slicevm[local]"` | `pip install slicevm` |
-| Account | None | Free account from `slice cloud signup` or the [console](https://slicevm.com/console/), no card |
+| Account | None | Free account from `slice cloud signup` or the [console][slicevm-console], no card |
 | Where code runs | Your machine, through `slice mcp` | A fresh isolate on Slice servers |
 | Sandbox, limits, egress audit | Yes | Yes |
 | Deployed, versioned functions | No | Yes, callable over HTTP, from `functions.invoke` and as MCP tools |
@@ -163,7 +163,7 @@ Everything else (`slice.toml`, local testing, rollbacks, keys, CI):
 
 Slice Cloud has a **free plan with 25,000 runs a month**, no card required. Pro is $9.99 a month for
 1,000,000 runs, Growth is $49.99 for 6,000,000 and Scale is $89.99 for 20,000,000. Details on
-[Plans and limits](https://slicevm.com/docs/cloud/plans/).
+[Plans and limits][slicevm-docs-cloud-plans].
 
 ## Supported platforms
 
@@ -185,7 +185,7 @@ Actions with a PyPI attestation.
 ## Documentation
 
 - [Python SDK](https://slicevm.com/docs/cloud/python/) and the [HTTP API](https://slicevm.com/docs/cloud/api/)
-- [Sandbox](https://slicevm.com/docs/cloud/sandbox/): options, limits and the security model
+- [Sandbox][slicevm-docs-cloud-sandbox]: options, limits and the security model
 - [MCP for AI agents](https://slicevm.com/docs/cloud/mcp/) and [Functions](https://slicevm.com/docs/cloud/functions/)
 - [Slice Cloud from the CLI](https://slicevm.com/docs/cloud/cli/)
 - [Runtime handbook](https://slicevm.com/docs/general/) and [benchmarks](https://slicevm.com/docs/general/benchmarks-testing-and-docker-suite/)
@@ -209,3 +209,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [RELEASING.md](RELEASING.md).
 ## License
 
 [MIT](LICENSE)
+
+[slicevm-console]: https://slicevm.com/console/
+[slicevm-docs-cloud-cli]: https://slicevm.com/docs/cloud/cli/
+[slicevm-docs-cloud-plans]: https://slicevm.com/docs/cloud/plans/
+[slicevm-docs-cloud-python]: https://slicevm.com/docs/cloud/python/
+[slicevm-docs-cloud-sandbox]: https://slicevm.com/docs/cloud/sandbox/
