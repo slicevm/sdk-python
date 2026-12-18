@@ -17,7 +17,7 @@ slice cloud deploy               # bundles, checks and publishes the function an
 slice cloud keys create my-agent --mcp reports
 ```
 
-Then add the server to your agent: [Get started](https://slicevm.com/docs/get-started/).
+Then add the server to your agent: [Get started][slicevm-docs-get-started].
 
 ## Run TypeScript locally
 
@@ -32,7 +32,7 @@ slice run app.ts                 # sum 6
 ```
 
 Every command: [Slice CLI reference](https://slicevm.com/docs/general/getting-started-and-cli/)
-and [Slice Cloud from the CLI](https://slicevm.com/docs/cloud/cli/).
+and [Slice Cloud from the CLI][slicevm-docs-cloud-cli].
 
 ## Update
 
@@ -78,3 +78,6 @@ print(binary_path())  # absolute Path of the binary; SliceBinaryNotFoundError wh
 ## License
 
 MIT
+
+[slicevm-docs-cloud-cli]: https://slicevm.com/docs/cloud/cli/
+[slicevm-docs-get-started]: https://slicevm.com/docs/get-started/

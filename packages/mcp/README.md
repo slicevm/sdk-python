@@ -41,7 +41,7 @@ Flags pass through to `slice mcp` unchanged:
 | `--smoke-test` | Run a short self-test and exit |
 
 Per-call arguments can narrow what the server grants, never widen it. Every flag:
-[MCP for AI agents](https://slicevm.com/docs/cloud/mcp/#local-mode).
+[MCP for AI agents][slicevm-docs-cloud-mcp-local-mode].
 
 ### Claude Desktop, Cursor, Windsurf
 
@@ -73,3 +73,5 @@ Clients that support remote MCP servers can connect to `https://api.slicevm.com/
 ## License
 
 MIT
+
+[slicevm-docs-cloud-mcp-local-mode]: https://slicevm.com/docs/cloud/mcp/#local-mode
