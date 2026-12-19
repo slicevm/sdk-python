@@ -1,8 +1,8 @@
 # slicevm
 
 One Python API for running untrusted JavaScript and TypeScript in a [Slice](https://slicevm.com)
-sandbox, locally during development and on `https://api.slicevm.com` in production. Zero
-dependencies, typed, sync and asyncio, Python 3.10 or later.
+sandbox, locally during development and on `https://api.slicevm.com` in production. Typed, sync and
+asyncio, Python 3.10 or later; its one dependency is `cryptography`, for sealing secret values.
 
 ```sh
 pip install "slicevm[local]"   # with the slice binary for local mode
@@ -61,6 +61,8 @@ console are one call away: `slice.functions.invoke("sales_chart", {"region": "em
 - `functions.runs(name, *, limit, before, status, via)` reads the function's run log (30 days,
   newest first): `runs`, `next`, `retention_days`, `log_inputs`. Pass `next` as `before` for the
   next page. Needs `runs:read`. Not charged.
+- `secrets.list()`, `secrets.set(name, *, value, hosts, mode)` and `secrets.delete(name, *, force)`
+  manage account secrets (see "Secrets" below).
 - `close()` stops the local process. Safe to call twice.
 - `parse_server_timing(header)` parses a `Server-Timing` header (`dur` in milliseconds).
 
@@ -77,7 +79,7 @@ async with AsyncSlice() as slice:
 ```
 
 `AsyncSlice` takes the same arguments and has the same methods as coroutines. Each call runs the
-sync client in a worker thread, so the package stays dependency-free.
+sync client in a worker thread.
 
 ### Artifacts
 
@@ -128,11 +130,35 @@ slice.artifacts.delete_run(res.request_id)
 Listing and downloading need `artifacts:read`, deleting `artifacts:delete`. `download` follows
 the API's redirect to the signed link without sending your key there. None of these is charged.
 
+### Secrets (Slice Cloud)
+
+Account secrets are API keys and tokens that your functions use without the value being in their
+code. Each secret has a name, the exact hosts its value may be sent to, and a mode. In `egress`
+mode (the default) the code sees a stand-in and the value is sent only on requests to those
+hosts. In `code` mode the code reads the value itself; it can still only be sent to those hosts.
+A function binds secrets by name in its settings and reads them as `process.env.NAME`.
+
+```python
+slice.secrets.set("OPENAI_API_KEY", value=os.environ["OPENAI_API_KEY"], hosts=["api.openai.com"])
+slice.secrets.set("OPENAI_API_KEY", hosts=["api.openai.com", "eu.api.openai.com"])  # keeps the value
+page = slice.secrets.list()  # page.secrets (name, hosts, mode, used_by, last_used_at), page.limit
+slice.secrets.delete("OPENAI_API_KEY")  # 409 in_use while a function uses it; force=True deletes anyway
+```
+
+`set` seals the value on your machine to Slice Cloud's key before it is sent, so only the
+machines that run your functions can open it, and no call ever returns it. (Installed without
+`cryptography`, for example with `--no-deps`, the value is sent over HTTPS and sealed by Slice
+Cloud on receipt.) A new secret needs `value` and `hosts`; a change keeps whatever it leaves out.
+Values are at most 4096 bytes. Listing needs `account:read`, `set` and `delete` need
+`secrets:write`. None of these is charged.
+
 ### Errors
 
 Every failure is a `SliceApiError` with `code`, `message`, `status` and `request_id`. API codes:
 `bad_request`, `unauthorized`, `forbidden`, `payload_too_large`, `rate_limited`, `quota_exceeded`,
-`overloaded`, `not_found`, `internal`. The client adds `timeout`, `network_error`,
+`overloaded`, `not_found`, `internal`, and for secrets `conflict`, `in_use`, `limit`, `no_plan`,
+`stale_key`, `unknown_secret`, `secret_missing` (a run of a function bound to a deleted secret),
+`secrets_unavailable` and `secrets_unconfigured`. The client adds `timeout`, `network_error`,
 `local_runtime_error` and `unsupported` (with `status` 0).
 
 Slice Cloud calls retry `503 overloaded` up to 3 times and `429 rate_limited` (burst limit, or

@@ -43,7 +43,7 @@ SLICE_TEST_BINARY=/path/to/slice uv run pytest
 - `uv run python scripts/pypi/sync_versions.py --check` passes. Do not change package versions in a
   pull request; versions are set when a release is cut (see [RELEASING.md](RELEASING.md)).
 - New behavior has a test, and user-facing changes update the package README.
-- `slicevm` has no runtime dependencies. Adding one needs a very good reason.
+- `slicevm` has one runtime dependency, `cryptography` (sealing secret values on the client). Adding another needs a very good reason.
 
 For anything larger than a small fix, open an issue first so we can agree on the approach.
 

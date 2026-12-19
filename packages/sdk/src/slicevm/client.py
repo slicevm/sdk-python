@@ -21,9 +21,14 @@ from .types import (
     InvokeResult,
     KeptArtifact,
     KeptArtifactPage,
+    SecretList,
+    SecretMode,
+    SecretSetResult,
 )
 
 DEFAULT_TIMEOUT_MS = 30_000
+_SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+MAX_SECRET_BYTES = 4096
 _FUNCTION_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 
@@ -97,6 +102,62 @@ class ArtifactsApi:
         return self._client._remote("artifacts.delete_run").delete_run_artifacts(_id(run_id, "a run id"))
 
 
+def _secret_name(name: object) -> str:
+    if not isinstance(name, str) or not _SECRET_NAME.match(name):
+        raise SliceApiError(
+            "bad_request", f"{name!r} is not a secret name (A to Z, digits and _, starting with a letter, at most 64)"
+        )
+    return name
+
+
+class SecretsApi:
+    """Account secrets on Slice Cloud (console keys).
+
+    Values are sealed on this machine to the gateway's key before they are sent (with the
+    ``cryptography`` package, a dependency of ``slicevm``), and no call returns them. Functions bind
+    secrets by name in their settings; a run then gets ``process.env.NAME``.
+    """
+
+    def __init__(self, client: Slice) -> None:
+        self._client = client
+
+    def list(self) -> SecretList:
+        """Names, hosts, modes and use. Needs ``account:read``."""
+        return self._client._remote("secrets.list").list_secrets()
+
+    def set(
+        self,
+        name: str,
+        *,
+        value: str | None = None,
+        hosts: Sequence[str] | None = None,
+        mode: SecretMode | None = None,
+    ) -> SecretSetResult:
+        """Adds a secret or changes one. A new secret needs ``value`` and ``hosts``; a change keeps
+        what it leaves out. Values are at most 4096 bytes as UTF-8. Needs ``secrets:write``."""
+        name = _secret_name(name)
+        if value is not None:
+            if not isinstance(value, str) or not value:
+                raise SliceApiError("bad_request", "value must be a non-empty string")
+            if len(value.encode("utf-8")) > MAX_SECRET_BYTES:
+                raise SliceApiError("bad_request", f"value is over {MAX_SECRET_BYTES} bytes")
+        host_list: builtins.list[str] | None = None
+        if hosts is not None:
+            if isinstance(hosts, str) or not all(isinstance(h, str) for h in hosts):
+                raise SliceApiError("bad_request", "hosts must be a list of host names")
+            host_list = builtins.list(hosts)
+        if mode is not None and mode not in ("egress", "code"):
+            raise SliceApiError("bad_request", 'mode must be "egress" or "code"')
+        if value is None and host_list is None and mode is None:
+            raise SliceApiError("bad_request", "secrets.set needs a value, hosts or a mode")
+        return self._client._remote("secrets.set").set_secret(name, value, host_list, mode)
+
+    def delete(self, name: str, *, force: bool = False) -> bool:
+        """Deletes a secret; False when it did not exist. A secret functions use is ``409 in_use``
+        unless ``force`` (their runs then fail with ``secret_missing``). Needs ``secrets:write``."""
+        return self._client._remote("secrets.delete").delete_secret(_secret_name(name), bool(force))
+
+
 class Slice:
     """A Slice client.
 
@@ -139,6 +200,7 @@ class Slice:
         self._close_lock = threading.Lock()
         self.functions = FunctionsApi(self)
         self.artifacts = ArtifactsApi(self)
+        self.secrets = SecretsApi(self)
 
     @property
     def mode(self) -> Literal["local", "remote"]:

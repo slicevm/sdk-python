@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slicevm"
-version = "0.18.0"
+version = "0.18.1"
 description = "Python SDK for Slice sandboxes: run untrusted JavaScript and TypeScript locally through the slice binary or on Slice Cloud."
 readme = "README.md"
 license = "MIT"
@@ -26,8 +26,9 @@ classifiers = [
   "Topic :: Software Development :: Libraries",
   "Typing :: Typed",
 ]
-# No runtime dependencies. Local mode needs the binary: pip install "slicevm[local]".
-dependencies = []
+# cryptography seals secret values on this machine (slice.secrets.set); installed without it, values
+# go over HTTPS and the service seals them. Local mode needs the binary: pip install "slicevm[local]".
+dependencies = ["cryptography>=42"]
 
 [project.optional-dependencies]
 local = ["slicevm-cli>=0.18.0,<0.19"]

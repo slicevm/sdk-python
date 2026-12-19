@@ -25,7 +25,7 @@ packages/platforms.json           single manifest of targets (edit here; copy to
 slicevm_cli-<v>-py3-none-<platform>.whl   one per target, binary at slicevm_cli/bin/, tag read from the binary
 slicevm_cli-<v>-py3-none-any.whl          the fallback without a binary (explains the supported platforms)
 packages/cli/                     binary_path(): SLICE_BINARY_PATH, else the bundled binary; the `slice` script
-packages/sdk/                     zero dependencies; local mode runs `slice mcp`, cloud mode calls api.slicevm.com
+packages/sdk/                     depends on cryptography only; local mode runs `slice mcp`, cloud mode calls api.slicevm.com
 packages/mcp/                     local: runs `slice mcp`; cloud (SLICE_API_KEY): stdio bridge to /mcp
 packages/langchain/               LangChain tool on slicevm; langchain-core >=1,<2
 packages/openai-agents/           OpenAI Agents SDK tool on slicevm; openai-agents >=0.27,<1

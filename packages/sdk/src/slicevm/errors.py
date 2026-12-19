@@ -14,6 +14,16 @@ ApiErrorCode = Literal[
     "overloaded",
     "not_found",
     "internal",
+    # Account secrets (management API) and runs of functions bound to them.
+    "conflict",
+    "in_use",
+    "limit",
+    "no_plan",
+    "stale_key",
+    "unknown_secret",
+    "secret_missing",
+    "secrets_unavailable",
+    "secrets_unconfigured",
 ]
 """Codes the API sends in ``{"error": {"code", "message"}}``."""
 
@@ -42,6 +52,7 @@ def code_for_status(status: int) -> ApiErrorCode:
         401: "unauthorized",
         403: "forbidden",
         404: "not_found",
+        409: "conflict",
         413: "payload_too_large",
         429: "rate_limited",
         503: "overloaded",
