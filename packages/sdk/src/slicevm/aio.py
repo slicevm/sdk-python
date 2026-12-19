@@ -136,6 +136,7 @@ class AsyncSlice:
         checkpoints: bool | None = None,
         artifacts: ArtifactsMode | None = None,
         cas_digest: str | None = None,
+        secrets: Sequence[str] | None = None,
     ) -> EvalResult:
         return await asyncio.to_thread(
             self.sync.eval_sandbox,
@@ -149,6 +150,7 @@ class AsyncSlice:
             checkpoints=checkpoints,
             artifacts=artifacts,
             cas_digest=cas_digest,
+            secrets=secrets,
         )
 
     async def upload_cas(self, data: bytes | bytearray | memoryview) -> CasUploadResult:

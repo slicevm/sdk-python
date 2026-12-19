@@ -31,6 +31,14 @@ def call(tool: SliceSandbox, code: str) -> ToolMessage:
     return msg
 
 
+def test_secrets_are_passed_and_named_in_the_description() -> None:
+    fake = FakeSlice({"ok": True, "stdout": [], "result": 200, "violation": None})
+    tool = SliceSandbox(client=fake, allow_net=["api.openai.com"], secrets=["OPENAI_API_KEY"])
+    assert "The environment holds only process.env.OPENAI_API_KEY: " in tool.description
+    call(tool, "1")
+    assert fake.calls == [("1", {"allow_net": ["api.openai.com"], "secrets": ["OPENAI_API_KEY"]})]
+
+
 def test_tool_shape_and_model_summary() -> None:
     fake = FakeSlice({"ok": True, "stdout": ["hi"], "result": 42, "violation": None})
     tool = SliceSandbox(client=fake, fuel=1000, allow_net=["api.example.com"])
