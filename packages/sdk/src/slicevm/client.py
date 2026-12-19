@@ -229,6 +229,7 @@ class Slice:
         checkpoints: bool | None = None,
         artifacts: ArtifactsMode | None = None,
         cas_digest: str | None = None,
+        secrets: Sequence[str] | None = None,
     ) -> EvalResult:
         """Runs JavaScript or TypeScript in a fresh sandbox.
 
@@ -244,6 +245,10 @@ class Slice:
             checkpoints: allow ``Slice.checkpoint()`` / ``Slice.restore()``. Default True.
             artifacts: what happens to files written under /artifacts (see :data:`ArtifactsMode`).
             cas_digest: a bundle uploaded with :meth:`upload_cas` (Slice Cloud only).
+            secrets: names of the account's secrets to bind for this run, at most 16 (Slice Cloud
+                only). Each is ``process.env.NAME`` in the code and is sent only to the secret's own
+                hosts, which must also be in ``allow_net``. Needs a key with ``secrets:use`` or
+                ``secrets:use:<NAME>``.
         """
         self._ensure_open()
         if not isinstance(code, str) or not code:
@@ -258,6 +263,7 @@ class Slice:
             "checkpoints": checkpoints,
             "artifacts": artifacts,
             "casDigest": cas_digest,
+            "secrets": list(secrets) if secrets is not None else None,
         }
         return self._backend.eval_sandbox(code, {k: v for k, v in options.items() if v is not None})
 

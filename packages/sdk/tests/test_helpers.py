@@ -128,3 +128,5 @@ def test_tool_summary_matches_the_npm_integrations() -> None:
     }
     assert "There is no network access." in default_description()
     assert "limited to api.example.com" in default_description(["api.example.com"])
+    assert "environment holds" not in default_description(["api.example.com"])
+    assert "The environment holds only process.env.A, process.env.B: " in default_description(["h"], ["A", "B"])

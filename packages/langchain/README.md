@@ -21,12 +21,17 @@ agent.invoke({"messages": [{"role": "user", "content": "What is the 50th Fibonac
 
 `SliceSandbox(client=None, api_key=None, base_url=None, local=None, name="execute_code",
 description=None, images_to_model=False, max_output_chars=20_000, fuel=None, memory_kb=None,
-timeout_ms=None, allow_net=None, audit_egress=None, deterministic_seed=None, artifacts=None)`
+timeout_ms=None, allow_net=None, audit_egress=None, deterministic_seed=None, artifacts=None,
+secrets=None)`
 
 - `client`: a `slicevm.Slice` to share between tools or close yourself. Without it the tool creates
   one on first use (Slice Cloud when an API key is given or `SLICE_API_KEY` is set, otherwise local
   mode), and `tool.close()` closes it.
 - The sandbox options apply to every call (see `slicevm.Slice.eval_sandbox`).
+- `secrets`: names of your account's [secrets](https://slicevm.com/docs/cloud/secrets/) the code may
+  use as `process.env.NAME` (Slice Cloud, a key with `secrets:use`). Each is sent only to its own
+  hosts, which must also be in `allow_net`. The code, and so the model, sees a stand-in, never the
+  value; the default description names them.
 
 ## What the model gets
 

@@ -378,6 +378,11 @@ class LocalBackend:
             raise SliceApiError(
                 "unsupported", "cas_digest is only supported by Slice Cloud; run the bundle with `slice run` locally"
             )
+        if options.get("secrets"):
+            raise SliceApiError(
+                "unsupported",
+                "secrets are only supported by Slice Cloud; locally, use `slice run --secret=NAME@host`",
+            )
         fuel = options.get("fuel")
         memory_kb = options.get("memoryKb")
         args: dict[str, Any] = {

@@ -51,6 +51,7 @@ def execute_code(
     audit_egress: Sequence[str] | None = None,
     deterministic_seed: int | None = None,
     artifacts: ArtifactsMode | None = None,
+    secrets: Sequence[str] | None = None,
 ) -> FunctionTool:
     """A ``FunctionTool`` that runs model-written JavaScript or TypeScript in a Slice sandbox.
 
@@ -60,8 +61,9 @@ def execute_code(
             given or ``SLICE_API_KEY`` is set, otherwise local mode).
         images_to_model: also return PNG, JPEG, GIF and WebP files written under /artifacts as images.
         on_run: called with the full run (file bytes included) after each call, for your application.
-        fuel, memory_kb, timeout_ms, allow_net, audit_egress, deterministic_seed, artifacts: sandbox
-            limits for every call (see :meth:`slicevm.Slice.eval_sandbox`).
+        fuel, memory_kb, timeout_ms, allow_net, audit_egress, deterministic_seed, artifacts, secrets:
+            sandbox settings for every call (see :meth:`slicevm.Slice.eval_sandbox`). The default
+            description names the ``secrets``, which the code holds as stand-ins.
     """
     settings = EvalSettings(
         fuel=fuel,
@@ -71,6 +73,7 @@ def execute_code(
         audit_egress=audit_egress,
         deterministic_seed=deterministic_seed,
         artifacts=artifacts,
+        secrets=secrets,
     )
     lock = threading.Lock()
     owned: list[Slice] = []
@@ -113,7 +116,7 @@ def execute_code(
 
     return FunctionTool(
         name=name,
-        description=description or default_description(allow_net),
+        description=description or default_description(allow_net, secrets),
         params_json_schema=dict(INPUT_SCHEMA),
         on_invoke_tool=on_invoke,
         strict_json_schema=True,

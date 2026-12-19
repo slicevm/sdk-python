@@ -21,8 +21,17 @@ INPUT_SCHEMA: dict[str, Any] = {
 }
 
 
-def default_description(allow_net: Sequence[str] | None = None) -> str:
+def default_description(allow_net: Sequence[str] | None = None, secrets: Sequence[str] | None = None) -> str:
     net = f"Network access is limited to {', '.join(allow_net)}." if allow_net else "There is no network access."
+    # Bound secrets are the only environment the code has; the model sees their names, never values.
+    env = (
+        " The environment holds only "
+        + ", ".join(f"process.env.{n}" for n in secrets)
+        + ": API keys that work in requests to their own services. The code sees a stand-in, never the real "
+        "value, so use them only in those requests."
+        if secrets
+        else ""
+    )
     return " ".join(
         [
             "Run JavaScript or TypeScript in an isolated Slice sandbox and get the result.",
@@ -34,7 +43,7 @@ def default_description(allow_net: Sequence[str] | None = None) -> str:
             "TextEncoder, crypto.subtle) are available. npm packages are not installed: importing or requiring one "
             "fails with a module-not-found error.",
             f"{net} There is no file system, environment or subprocess access, except that files written under "
-            "/artifacts with node:fs (charts, CSV, reports) are returned.",
+            "/artifacts with node:fs (charts, CSV, reports) are returned." + env,
             "A refused call throws an error with a code such as ERR_SLICE_NET_DENIED.",
             "Use it for calculations, data processing and anything that needs exact answers.",
         ]
@@ -52,6 +61,7 @@ class EvalSettings:
     audit_egress: Sequence[str] | None = None
     deterministic_seed: int | None = None
     artifacts: ArtifactsMode | None = None
+    secrets: Sequence[str] | None = None
 
     def kwargs(self) -> dict[str, Any]:
         return {k: v for k, v in self.__dict__.items() if v is not None}

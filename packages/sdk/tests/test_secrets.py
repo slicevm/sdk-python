@@ -223,6 +223,32 @@ def test_input_is_checked_before_any_request(fake_api: FakeApi, call: Callable[[
     assert fake_api.calls == []
 
 
+def test_eval_sends_secrets_by_name_and_surfaces_secret_missing(fake_api: FakeApi) -> None:
+    script(
+        fake_api,
+        [
+            (200, {"ok": True, "stdout": [], "result": 401, "violation": None}),
+            (409, {"error": {"code": "secret_missing", "message": "secret NOT_THERE is not set"}}),
+        ],
+    )
+    with client(fake_api) as s:
+        s.eval_sandbox("1", allow_net=["api.openai.com"], secrets=("OPENAI_API_KEY",))
+        with pytest.raises(SliceApiError) as err:
+            s.eval_sandbox("1", secrets=["NOT_THERE"])
+    assert json.loads(fake_api.calls[0].body) == {
+        "code": "1",
+        "options": {"allowNet": ["api.openai.com"], "secrets": ["OPENAI_API_KEY"]},
+    }
+    assert (err.value.code, err.value.status) == ("secret_missing", 409)
+
+
+def test_eval_secrets_need_slice_cloud(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SLICE_API_KEY", raising=False)
+    with pytest.raises(SliceApiError) as err:
+        Slice(local=True).eval_sandbox("1", secrets=["OPENAI_API_KEY"])
+    assert err.value.code == "unsupported"
+
+
 def test_secrets_need_slice_cloud(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SLICE_API_KEY", raising=False)
     s = Slice(local=True)

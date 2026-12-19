@@ -22,12 +22,16 @@ print(Runner.run_sync(agent, "What is the 50th Fibonacci number?").final_output)
 `execute_code(client=None, api_key=None, base_url=None, local=None, name="execute_code",
 description=None, images_to_model=True, max_output_chars=20_000, on_run=None, fuel=None,
 memory_kb=None, timeout_ms=None, allow_net=None, audit_egress=None, deterministic_seed=None,
-artifacts=None)` returns a `FunctionTool`.
+artifacts=None, secrets=None)` returns a `FunctionTool`.
 
 - `client`: a `slicevm.Slice` to share or close yourself; without it one is created on first use
   (Slice Cloud when an API key is given or `SLICE_API_KEY` is set, otherwise local mode).
 - `on_run`: called with the full run (`slicevm.tool.ToolRun`, file bytes included) after each call.
 - The sandbox options apply to every call (see `slicevm.Slice.eval_sandbox`).
+- `secrets`: names of your account's [secrets](https://slicevm.com/docs/cloud/secrets/) the code may
+  use as `process.env.NAME` (Slice Cloud, a key with `secrets:use`). Each is sent only to its own
+  hosts, which must also be in `allow_net`. The code, and so the model, sees a stand-in, never the
+  value; the default description names them.
 
 ## What the model gets
 

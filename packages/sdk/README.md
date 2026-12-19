@@ -46,7 +46,7 @@ console are one call away: `slice.functions.invoke("sales_chart", {"region": "em
 ## API
 
 - `eval_sandbox(code, *, fuel, memory_kb, timeout_ms, allow_net, audit_egress, deterministic_seed,
-  checkpoints, artifacts, cas_digest)` returns an `EvalResult`: `ok`, `stdout`, `result`,
+  checkpoints, artifacts, cas_digest, secrets)` returns an `EvalResult`: `ok`, `stdout`, `result`,
   `violation`, `exit_code`, `telemetry`, `limits`, `limits_capped`, `denied_capabilities`,
   `artifacts`, `skipped_artifacts`, `artifacts_not_kept`, `request_id`, `server_timing`, and
   `raw` (the JSON as the API sends it). On Slice Cloud a run that asks for nothing gets the
@@ -152,12 +152,28 @@ Cloud on receipt.) A new secret needs `value` and `hosts`; a change keeps whatev
 Values are at most 4096 bytes. Listing needs `account:read`, `set` and `delete` need
 `secrets:write`. None of these is charged.
 
+Code you run with `eval_sandbox` can use secrets too (0.18.2 and later): name them in `secrets`,
+and add their hosts to `allow_net`. The key needs `secrets:use`, or `secrets:use:<NAME>` for each
+name (in the console: Sandbox eval only, then a choice under Secrets); full access has both.
+
+```python
+res = slice.eval_sandbox(
+    'const r = await fetch("https://api.openai.com/v1/models", '
+    '{ headers: { authorization: "Bearer " + process.env.OPENAI_API_KEY } }); r.status',
+    allow_net=["api.openai.com"],
+    secrets=["OPENAI_API_KEY"],
+)
+```
+
+The code holds a stand-in, so an agent that wrote it never sees the key. A name the key may not
+use is `forbidden`, and one the account lacks is `secret_missing`.
+
 ### Errors
 
 Every failure is a `SliceApiError` with `code`, `message`, `status` and `request_id`. API codes:
 `bad_request`, `unauthorized`, `forbidden`, `payload_too_large`, `rate_limited`, `quota_exceeded`,
 `overloaded`, `not_found`, `internal`, and for secrets `conflict`, `in_use`, `limit`, `no_plan`,
-`stale_key`, `unknown_secret`, `secret_missing` (a run of a function bound to a deleted secret),
+`stale_key`, `unknown_secret`, `secret_missing` (a run that names a secret the account does not have),
 `secrets_unavailable` and `secrets_unconfigured`. The client adds `timeout`, `network_error`,
 `local_runtime_error` and `unsupported` (with `status` 0).
 
@@ -198,7 +214,7 @@ Slice Cloud:
 | Private networks | A granted name that resolves to a loopback, private or link-local address is refused, as on Slice Cloud; `local_args=["--allow-private-networks"]` allows it |
 | `artifacts` | `True` or `False`; `"store"` raises `unsupported` |
 | `Slice.kv` | Shared by all calls of one client (Slice Cloud starts every run empty) |
-| `cas_digest`, `upload_cas`, `functions`, `artifacts.*` | Raise `unsupported` |
+| `cas_digest`, `upload_cas`, `functions`, `artifacts.*`, `secrets` | Raise `unsupported` (for secrets locally: `slice run --env-file=.env --secret=NAME@host`) |
 
 ## Slice Cloud
 

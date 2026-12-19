@@ -44,6 +44,14 @@ def test_tool_shape_summary_and_on_run() -> None:
     assert invoke(tool, {"code": ""}) == "code must be a non-empty string"
 
 
+def test_secrets_are_passed_and_named_in_the_description() -> None:
+    fake = FakeSlice({"ok": True, "stdout": [], "result": 200, "violation": None})
+    tool = execute_code(client=fake, allow_net=["api.openai.com"], secrets=["OPENAI_API_KEY"])
+    assert "The environment holds only process.env.OPENAI_API_KEY: " in tool.description
+    invoke(tool, {"code": "1"})
+    assert fake.calls == [("1", {"allow_net": ["api.openai.com"], "secrets": ["OPENAI_API_KEY"]})]
+
+
 def test_images_are_returned_as_tool_output_images() -> None:
     body = {
         "ok": True,

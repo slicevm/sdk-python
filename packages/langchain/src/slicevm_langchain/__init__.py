@@ -65,8 +65,9 @@ class SliceSandbox(BaseTool):
         images_to_model: send PNG, JPEG, GIF and WebP files written under /artifacts to the model as
             image blocks (the model must accept images in tool results). Default False.
         max_output_chars: longest stdout sent to the model. Default 20,000.
-        fuel, memory_kb, timeout_ms, allow_net, audit_egress, deterministic_seed, artifacts: sandbox
-            limits for every call (see :meth:`slicevm.Slice.eval_sandbox`).
+        fuel, memory_kb, timeout_ms, allow_net, audit_egress, deterministic_seed, artifacts, secrets:
+            sandbox settings for every call (see :meth:`slicevm.Slice.eval_sandbox`). The default
+            description names the ``secrets``, which the code holds as stand-ins.
     """
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -89,6 +90,7 @@ class SliceSandbox(BaseTool):
     audit_egress: Sequence[str] | None = None
     deterministic_seed: int | None = None
     artifacts: ArtifactsMode | None = None
+    secrets: Sequence[str] | None = None
 
     _owned: Slice | None = PrivateAttr(default=None)
     _lock: threading.Lock = PrivateAttr(default_factory=threading.Lock)
@@ -96,7 +98,7 @@ class SliceSandbox(BaseTool):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         if not self.description:
-            self.description = default_description(self.allow_net)
+            self.description = default_description(self.allow_net, self.secrets)
 
     def _client(self) -> Slice:
         if self.client is not None:
@@ -122,6 +124,7 @@ class SliceSandbox(BaseTool):
             audit_egress=self.audit_egress,
             deterministic_seed=self.deterministic_seed,
             artifacts=self.artifacts,
+            secrets=self.secrets,
         )
 
     def _run(self, code: str, **_: Any) -> tuple[Content, ToolRun]:
