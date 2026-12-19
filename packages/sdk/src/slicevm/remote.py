@@ -12,10 +12,20 @@ import urllib.request
 from email.message import Message
 from typing import Any
 
+from ._seal import SecretsPublicKey, can_seal, seal_secret
 from ._version import __version__
 from .errors import SliceApiError, code_for_status, is_api_error_code
 from .server_timing import parse_server_timing
-from .types import CasUploadResult, EvalResult, FunctionRunPage, InvokeResult, KeptArtifact, KeptArtifactPage
+from .types import (
+    CasUploadResult,
+    EvalResult,
+    FunctionRunPage,
+    InvokeResult,
+    KeptArtifact,
+    KeptArtifactPage,
+    SecretList,
+    SecretSetResult,
+)
 
 DEFAULT_BASE_URL = "https://api.slicevm.com"
 MAX_RETRIES = 3
@@ -89,6 +99,8 @@ class RemoteBackend:
         self._timeout_s = timeout_ms / 1000
         self._opener = urllib.request.build_opener()
         self._no_redirect = urllib.request.build_opener(_NoRedirect)
+        # The gateway key secrets are sealed to, fetched on first use and again after 409 stale_key.
+        self._secrets_key: SecretsPublicKey | None = None
 
     def _send(self, opener: urllib.request.OpenerDirector, req: urllib.request.Request, what: str) -> _Response:
         try:
@@ -211,6 +223,52 @@ class RemoteBackend:
     def delete_run_artifacts(self, run_id: str) -> int:
         body = self._request("DELETE", f"/v1/runs/{run_id}/artifacts").json()
         return int(body.get("deleted", 0)) if isinstance(body, dict) else 0
+
+    def _public_key(self, refresh: bool) -> SecretsPublicKey:
+        if self._secrets_key is None or refresh:
+            body = self._request("GET", "/v1/manage/secrets/public-key").json()
+            body = body if isinstance(body, dict) else {}
+            self._secrets_key = SecretsPublicKey(
+                key_id=str(body.get("keyId", "")),
+                public_key=str(body.get("publicKey", "")),
+                account_id=str(body.get("accountId", "")),
+            )
+        return self._secrets_key
+
+    def list_secrets(self) -> SecretList:
+        return SecretList.from_wire(self._request("GET", "/v1/manage/secrets").json())
+
+    def set_secret(self, name: str, value: str | None, hosts: list[str] | None, mode: str | None) -> SecretSetResult:
+        attempt = 0
+        while True:
+            payload: dict[str, Any] = {}
+            if value is not None:
+                if can_seal():
+                    payload["envelope"] = seal_secret(self._public_key(attempt > 0), name, value)
+                else:
+                    # Without the cryptography package: over HTTPS, sealed by the service on receipt.
+                    payload["value"] = value
+            if hosts is not None:
+                payload["hosts"] = hosts
+            if mode is not None:
+                payload["mode"] = mode
+            try:
+                return SecretSetResult.from_wire(self._post_json(f"/v1/manage/secrets/{name}", payload).json())
+            except SliceApiError as err:
+                # The gateway key was rotated since it was fetched: fetch it again and seal once more.
+                if attempt == 0 and "envelope" in payload and err.code == "stale_key":
+                    attempt += 1
+                    continue
+                raise
+
+    def delete_secret(self, name: str, force: bool) -> bool:
+        try:
+            self._request("DELETE", f"/v1/manage/secrets/{name}{'?force=1' if force else ''}")
+        except SliceApiError as err:
+            if err.code == "not_found":
+                return False
+            raise
+        return True
 
     def close(self) -> None:
         """Stateless: nothing to release."""

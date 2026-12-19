@@ -1951,8 +1951,11 @@ wheels = [
 
 [[package]]
 name = "slicevm"
-version = "0.18.0"
+version = "0.18.1"
 source = { editable = "packages/sdk" }
+dependencies = [
+    { name = "cryptography" },
+]
 
 [package.optional-dependencies]
 local = [
@@ -1960,7 +1963,10 @@ local = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "slicevm-cli", marker = "extra == 'local'", editable = "packages/cli" }]
+requires-dist = [
+    { name = "cryptography", specifier = ">=42" },
+    { name = "slicevm-cli", marker = "extra == 'local'", editable = "packages/cli" },
+]
 provides-extras = ["local"]
 
 [[package]]
@@ -1970,7 +1976,7 @@ source = { editable = "packages/cli" }
 
 [[package]]
 name = "slicevm-langchain"
-version = "0.18.0"
+version = "0.18.1"
 source = { editable = "packages/langchain" }
 dependencies = [
     { name = "langchain-core" },
@@ -1992,7 +1998,7 @@ provides-extras = ["local"]
 
 [[package]]
 name = "slicevm-mcp"
-version = "0.18.0"
+version = "0.18.1"
 source = { editable = "packages/mcp" }
 dependencies = [
     { name = "slicevm-cli" },
@@ -2003,7 +2009,7 @@ requires-dist = [{ name = "slicevm-cli", editable = "packages/cli" }]
 
 [[package]]
 name = "slicevm-openai-agents"
-version = "0.18.0"
+version = "0.18.1"
 source = { editable = "packages/openai-agents" }
 dependencies = [
     { name = "openai-agents" },

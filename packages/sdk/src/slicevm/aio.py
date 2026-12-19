@@ -1,6 +1,6 @@
 """asyncio client: the same methods as :class:`slicevm.Slice`, as coroutines.
 
-Each call runs the synchronous client in a worker thread, so the package keeps zero dependencies.
+Each call runs the synchronous client in a worker thread.
 Calls on one client may run concurrently; in local mode one ``slice mcp`` process answers them in
 turn, as it does for the npm SDK.
 """
@@ -24,6 +24,9 @@ from .types import (
     InvokeResult,
     KeptArtifact,
     KeptArtifactPage,
+    SecretList,
+    SecretMode,
+    SecretSetResult,
 )
 
 
@@ -70,6 +73,27 @@ class AsyncArtifactsApi:
         return await asyncio.to_thread(self._client.artifacts.delete_run, run_id)
 
 
+class AsyncSecretsApi:
+    def __init__(self, client: Slice) -> None:
+        self._client = client
+
+    async def list(self) -> SecretList:
+        return await asyncio.to_thread(self._client.secrets.list)
+
+    async def set(
+        self,
+        name: str,
+        *,
+        value: str | None = None,
+        hosts: Sequence[str] | None = None,
+        mode: SecretMode | None = None,
+    ) -> SecretSetResult:
+        return await asyncio.to_thread(self._client.secrets.set, name, value=value, hosts=hosts, mode=mode)
+
+    async def delete(self, name: str, *, force: bool = False) -> bool:
+        return await asyncio.to_thread(self._client.secrets.delete, name, force=force)
+
+
 class AsyncSlice:
     """The async client. Takes the same arguments as :class:`slicevm.Slice`; use ``async with``."""
 
@@ -93,6 +117,7 @@ class AsyncSlice:
         )
         self.functions = AsyncFunctionsApi(self.sync)
         self.artifacts = AsyncArtifactsApi(self.sync)
+        self.secrets = AsyncSecretsApi(self.sync)
 
     @property
     def mode(self) -> Literal["local", "remote"]:

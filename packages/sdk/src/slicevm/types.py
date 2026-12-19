@@ -377,6 +377,69 @@ class KeptArtifactPage:
         )
 
 
+SecretMode = Literal["egress", "code"]
+
+
+@dataclass(frozen=True)
+class Secret:
+    """An account secret as listed. The value is write-only: no call returns it."""
+
+    name: str
+    """The variable the code reads as ``process.env.NAME``."""
+    hosts: list[str]
+    """The exact hosts the value may be sent to (1 to 5)."""
+    mode: SecretMode
+    """``egress``: the code sees a stand-in and the value is put in only on requests to ``hosts``.
+    ``code``: the code reads the value."""
+    created_at: str
+    updated_at: str
+    last_used_at: str | None
+    """Last run that used it (None when never used)."""
+    used_by: list[str]
+    """Functions bound to it."""
+
+    @classmethod
+    def from_wire(cls, d: dict[str, Any]) -> Secret:
+        return cls(
+            name=str(d.get("name", "")),
+            hosts=[str(h) for h in _list(d.get("hosts"))],
+            mode="code" if d.get("mode") == "code" else "egress",
+            created_at=str(d.get("createdAt", "")),
+            updated_at=str(d.get("updatedAt", "")),
+            last_used_at=_str_or_none(d.get("lastUsedAt")),
+            used_by=[str(f) for f in _list(d.get("usedBy"))],
+        )
+
+
+@dataclass(frozen=True)
+class SecretList:
+    secrets: list[Secret]
+    limit: int
+    """The plan's limit on secrets."""
+    enabled: bool
+    """False when secrets are not available to the account."""
+
+    @classmethod
+    def from_wire(cls, d: dict[str, Any]) -> SecretList:
+        return cls(
+            secrets=[Secret.from_wire(s) for s in _list(d.get("secrets")) if isinstance(s, dict)],
+            limit=_int(d.get("limit")),
+            enabled=bool(d.get("enabled")),
+        )
+
+
+@dataclass(frozen=True)
+class SecretSetResult:
+    secret: Secret
+    created: bool
+    """True when the secret was new."""
+
+    @classmethod
+    def from_wire(cls, d: dict[str, Any]) -> SecretSetResult:
+        raw = d.get("secret")
+        return cls(secret=Secret.from_wire(raw if isinstance(raw, dict) else {}), created=bool(d.get("created")))
+
+
 @dataclass(frozen=True)
 class CasUploadResult:
     cas_digest: str
