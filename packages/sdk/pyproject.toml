@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "slicevm"
-version = "0.18.2"
+version = "0.18.3"
 description = "Python SDK for Slice sandboxes: run untrusted JavaScript and TypeScript locally through the slice binary or on Slice Cloud."
 readme = "README.md"
 license = "MIT"
@@ -31,7 +31,7 @@ classifiers = [
 dependencies = ["cryptography>=42"]
 
 [project.optional-dependencies]
-local = ["slicevm-cli>=0.18.0,<0.19"]
+local = ["slicevm-cli>=0.18.1,<0.19"]
 
 [project.urls]
 Homepage = "https://slicevm.com"

@@ -60,9 +60,13 @@ console are one call away: `slice.functions.invoke("sales_chart", {"region": "em
   key with `functions:invoke` or `functions:invoke:<name>`.
 - `functions.runs(name, *, limit, before, status, via)` reads the function's run log (30 days,
   newest first): `runs`, `next`, `retention_days`, `log_inputs`. Pass `next` as `before` for the
-  next page. Needs `runs:read`. Not charged.
+  next page. `via` is `all`, `http`, `console`, `schedule`, `mcp` or `script`. Needs `runs:read`.
+  Not charged.
 - `secrets.list()`, `secrets.set(name, *, value, hosts, mode)` and `secrets.delete(name, *, force)`
   manage account secrets (see "Secrets" below).
+- `schedules.list(function=None)`, `schedules.create(function, *, cron, input, enabled,
+  pause_after)`, `schedules.update(schedule_id, ...)`, `schedules.delete(schedule_id)` and
+  `schedules.preview(cron)` manage function schedules (see "Schedules" below).
 - `close()` stops the local process. Safe to call twice.
 - `parse_server_timing(header)` parses a `Server-Timing` header (`dur` in milliseconds).
 
@@ -168,14 +172,49 @@ res = slice.eval_sandbox(
 The code holds a stand-in, so an agent that wrote it never sees the key. A name the key may not
 use is `forbidden`, and one the account lacks is `secret_missing`.
 
+### Schedules (Slice Cloud)
+
+A schedule runs a function on a cron, in UTC, with a fixed input (0.18.3 and later). Each run is
+an ordinary run of the function's live version: it counts toward your monthly runs and shows in
+the run log with `via` `schedule`.
+
+```python
+s = slice.schedules.create("report", cron="0 9 * * MON-FRI", input={"team": "sales"})
+print(s.description, s.next)  # "every Monday to Friday at 09:00 UTC", the next three runs
+page = slice.schedules.list("report")  # page.schedules and page.limits; list() for the whole account
+slice.schedules.update(s.id, enabled=False)  # also cron, input, pause_after
+slice.schedules.preview("*/15 * * * *")  # valid, description, next, allowed, ...; not stored
+slice.schedules.delete(s.id)
+runs = slice.functions.runs("report", via="schedule").runs
+```
+
+The cron has five fields (minute, hour, day of month, month, day of week) and takes `*`, ranges,
+lists, steps, names (`MON`, `JAN`) and `@hourly`, `@daily`, `@weekly`, `@monthly`. A schedule turns
+itself off after `pause_after` failed runs in a row (3 by default, 0 never) with `paused_reason`
+`failures`; `update(id, enabled=True)` turns it back on and clears the count. `update` keeps what
+it is not given, and `input=None` clears the input. `create` sends an `Idempotency-Key`, so a
+retry cannot add the schedule twice. Plans: Free 1 schedule at most hourly, Pro 5 every 5 minutes,
+Growth 20 and Scale 50 every minute; past a limit the call fails with `limit`. Listing and
+`preview` need `account:read`, the rest `functions:write`. None of these calls is charged.
+
+In the function (JavaScript or TypeScript), a scheduled run gets the fixed input and
+`ctx.schedule` with the schedule's `id` and the slot's time `at`, a good idempotency key:
+
+```ts
+export default async function (input, ctx) {
+  const day = ctx.schedule?.at.slice(0, 10); // undefined when called any other way
+  return { team: input.team, day };
+}
+```
+
 ### Errors
 
 Every failure is a `SliceApiError` with `code`, `message`, `status` and `request_id`. API codes:
 `bad_request`, `unauthorized`, `forbidden`, `payload_too_large`, `rate_limited`, `quota_exceeded`,
 `overloaded`, `not_found`, `internal`, and for secrets `conflict`, `in_use`, `limit`, `no_plan`,
 `stale_key`, `unknown_secret`, `secret_missing` (a run that names a secret the account does not have),
-`secrets_unavailable` and `secrets_unconfigured`. The client adds `timeout`, `network_error`,
-`local_runtime_error` and `unsupported` (with `status` 0).
+`secrets_unavailable` and `secrets_unconfigured`. Schedules use `limit` and `no_plan` too. The
+client adds `timeout`, `network_error`, `local_runtime_error` and `unsupported` (with `status` 0).
 
 Slice Cloud calls retry `503 overloaded` up to 3 times and `429 rate_limited` (burst limit, or
 the key's runs in flight are all taken) up to 8 times, with exponential backoff (200, 400, 800 ms
@@ -214,7 +253,7 @@ Slice Cloud:
 | Private networks | A granted name that resolves to a loopback, private or link-local address is refused, as on Slice Cloud; `local_args=["--allow-private-networks"]` allows it |
 | `artifacts` | `True` or `False`; `"store"` raises `unsupported` |
 | `Slice.kv` | Shared by all calls of one client (Slice Cloud starts every run empty) |
-| `cas_digest`, `upload_cas`, `functions`, `artifacts.*`, `secrets` | Raise `unsupported` (for secrets locally: `slice run --env-file=.env --secret=NAME@host`) |
+| `cas_digest`, `upload_cas`, `functions`, `artifacts.*`, `secrets`, `schedules` | Raise `unsupported` (for secrets locally: `slice run --env-file=.env --secret=NAME@host`) |
 
 ## Slice Cloud
 
