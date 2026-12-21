@@ -267,8 +267,9 @@ class FunctionRun:
     run_id: str
     version: int
     via: str
-    """``http``, ``console``, ``mcp:<server id>`` or ``script:<server id>``."""
+    """``http``, ``console``, ``schedule``, ``mcp:<server id>`` or ``script:<server id>``."""
     key: str
+    """The calling key's name, ``console`` or ``schedule``."""
     ok: bool
     stopped: bool
     ms: float
@@ -438,6 +439,141 @@ class SecretSetResult:
     def from_wire(cls, d: dict[str, Any]) -> SecretSetResult:
         raw = d.get("secret")
         return cls(secret=Secret.from_wire(raw if isinstance(raw, dict) else {}), created=bool(d.get("created")))
+
+
+@dataclass(frozen=True)
+class ScheduleRun:
+    """A schedule's last run."""
+
+    at: str
+    run_id: str | None
+    status: str
+    """``ok``, ``error``, ``stopped`` or ``skipped:<reason>``."""
+    error: str | None
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """A function's schedule: a cron in UTC with a fixed input."""
+
+    id: str
+    """``sch_`` and 16 characters."""
+    function: str
+    """The function it runs."""
+    cron: str
+    """Five fields in UTC, or ``@hourly``, ``@daily``, ``@weekly``, ``@monthly``."""
+    description: str
+    """The cron in words, for example ``every Monday to Friday at 09:00 UTC``."""
+    input: Any
+    """The fixed input each run gets (None when none)."""
+    enabled: bool
+    paused_reason: Literal["failures", "plan"] | None
+    """Why it is off: ``failures`` (it paused itself), ``plan`` (the plan no longer allows it), or None."""
+    pause_after: int
+    """Failed runs in a row that pause it: 0 (never) to 100, default 3."""
+    failures: int
+    """Failed runs in a row so far."""
+    next: list[str]
+    """The next three runs (ISO 8601), empty while it is off."""
+    last_run: ScheduleRun | None
+    created_at: str
+    updated_at: str
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_wire(cls, d: dict[str, Any]) -> Schedule:
+        reason = d.get("pausedReason")
+        last = d.get("lastRun")
+        return cls(
+            id=str(d.get("id", "")),
+            function=str(d.get("function", "")),
+            cron=str(d.get("cron", "")),
+            description=str(d.get("description", "")),
+            input=d.get("input"),
+            enabled=bool(d.get("enabled")),
+            paused_reason=reason if reason in ("failures", "plan") else None,
+            pause_after=_int(d.get("pauseAfter"), 3),
+            failures=_int(d.get("failures")),
+            next=[str(t) for t in _list(d.get("next"))],
+            last_run=ScheduleRun(
+                at=str(last.get("at", "")),
+                run_id=_str_or_none(last.get("runId")),
+                status=str(last.get("status", "")),
+                error=_str_or_none(last.get("error")),
+            )
+            if isinstance(last, dict)
+            else None,
+            created_at=str(d.get("createdAt", "")),
+            updated_at=str(d.get("updatedAt", "")),
+            raw=d,
+        )
+
+
+@dataclass(frozen=True)
+class ScheduleLimits:
+    """The plan's schedule limits and how many the account has."""
+
+    schedules: int
+    min_interval_minutes: int
+    """The shortest interval the plan allows between two runs."""
+    used: int
+
+
+@dataclass(frozen=True)
+class ScheduleList:
+    schedules: list[Schedule]
+    limits: ScheduleLimits | None
+    """Set when listing one function's schedules."""
+
+    @classmethod
+    def from_wire(cls, d: dict[str, Any]) -> ScheduleList:
+        lim = d.get("limits")
+        return cls(
+            schedules=[Schedule.from_wire(s) for s in _list(d.get("schedules")) if isinstance(s, dict)],
+            limits=ScheduleLimits(
+                schedules=_int(lim.get("schedules")),
+                min_interval_minutes=_int(lim.get("minIntervalMinutes")),
+                used=_int(lim.get("used")),
+            )
+            if isinstance(lim, dict)
+            else None,
+        )
+
+
+@dataclass(frozen=True)
+class CronPreview:
+    """A cron in words, its next runs and whether the plan allows it (``schedules.preview``)."""
+
+    valid: bool
+    error: str | None
+    """Why the cron is not valid (None when it is)."""
+    cron: str
+    description: str
+    next: list[str]
+    """The next three runs (ISO 8601)."""
+    shortest_interval_minutes: int | None
+    """The shortest gap between two runs (None when it runs once a year or less)."""
+    allowed: bool
+    """Whether the account's plan allows this interval."""
+    min_interval_minutes: int | None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_wire(cls, d: dict[str, Any]) -> CronPreview:
+        def int_or_none(v: Any) -> int | None:
+            return _int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+        return cls(
+            valid=bool(d.get("valid")),
+            error=_str_or_none(d.get("error")),
+            cron=str(d.get("cron", "")),
+            description=str(d.get("description", "")),
+            next=[str(t) for t in _list(d.get("next"))],
+            shortest_interval_minutes=int_or_none(d.get("shortestIntervalMinutes")),
+            allowed=bool(d.get("allowed")),
+            min_interval_minutes=int_or_none(d.get("minIntervalMinutes")),
+            raw=d,
+        )
 
 
 @dataclass(frozen=True)

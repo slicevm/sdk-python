@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from email.message import Message
 from typing import Any
 
@@ -18,11 +19,14 @@ from .errors import SliceApiError, code_for_status, is_api_error_code
 from .server_timing import parse_server_timing
 from .types import (
     CasUploadResult,
+    CronPreview,
     EvalResult,
     FunctionRunPage,
     InvokeResult,
     KeptArtifact,
     KeptArtifactPage,
+    Schedule,
+    ScheduleList,
     SecretList,
     SecretSetResult,
 )
@@ -130,11 +134,14 @@ class RemoteBackend:
         content_type: str | None = None,
         *,
         follow_redirects: bool = True,
+        extra_headers: dict[str, str] | None = None,
     ) -> _Response:
         """One API call with retries on 503 and on ``429 rate_limited``; raises SliceApiError otherwise."""
         headers = {"Authorization": f"Bearer {self._api_key}", "Accept": "application/json", "User-Agent": USER_AGENT}
         if content_type:
             headers["Content-Type"] = content_type
+        if extra_headers:
+            headers.update(extra_headers)
         opener = self._opener if follow_redirects else self._no_redirect
         attempt = 0
         while True:
@@ -156,8 +163,10 @@ class RemoteBackend:
                 raise _to_api_error(res)
             return res
 
-    def _post_json(self, path: str, payload: Any) -> _Response:
-        return self._request("POST", path, json.dumps(payload).encode("utf-8"), "application/json")
+    def _post_json(self, path: str, payload: Any, extra_headers: dict[str, str] | None = None) -> _Response:
+        return self._request(
+            "POST", path, json.dumps(payload).encode("utf-8"), "application/json", extra_headers=extra_headers
+        )
 
     def eval_sandbox(self, code: str, options: dict[str, Any]) -> EvalResult:
         sandbox = {k: v for k, v in options.items() if k != "casDigest"}
@@ -269,6 +278,32 @@ class RemoteBackend:
                 return False
             raise
         return True
+
+    def list_schedules(self, function: str | None) -> ScheduleList:
+        path = "/v1/manage/schedules" if function is None else f"/v1/manage/functions/{function}/schedules"
+        return ScheduleList.from_wire(self._request("GET", path).json())
+
+    def create_schedule(self, function: str, payload: dict[str, Any]) -> Schedule:
+        # One key per call: a retry after a 503 sends the same key, so it cannot add the schedule twice.
+        key = {"Idempotency-Key": str(uuid.uuid4())}
+        body = self._post_json(f"/v1/manage/functions/{function}/schedules", payload, key).json()
+        return Schedule.from_wire(body.get("schedule") or {})
+
+    def update_schedule(self, schedule_id: str, payload: dict[str, Any]) -> Schedule:
+        body = self._post_json(f"/v1/manage/schedules/{schedule_id}", payload).json()
+        return Schedule.from_wire(body.get("schedule") or {})
+
+    def delete_schedule(self, schedule_id: str) -> bool:
+        try:
+            self._request("DELETE", f"/v1/manage/schedules/{schedule_id}")
+        except SliceApiError as err:
+            if err.code == "not_found":
+                return False
+            raise
+        return True
+
+    def preview_cron(self, cron: str) -> CronPreview:
+        return CronPreview.from_wire(self._request("GET", f"/v1/manage/schedules/preview{_qs({'cron': cron})}").json())
 
     def close(self) -> None:
         """Stateless: nothing to release."""

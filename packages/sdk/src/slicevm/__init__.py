@@ -11,7 +11,7 @@ slice binary, or on Slice Cloud (api.slicevm.com).
 from ._version import __version__
 from .aio import AsyncSlice
 from .artifacts import artifact_bytes, artifact_text, save_artifacts
-from .client import ArtifactsApi, FunctionsApi, SecretsApi, Slice
+from .client import ArtifactsApi, FunctionsApi, SchedulesApi, SecretsApi, Slice
 from .errors import ApiErrorCode, ClientErrorCode, SliceApiError, SliceErrorCode
 from .server_timing import parse_server_timing
 from .types import (
@@ -19,6 +19,7 @@ from .types import (
     ArtifactLimits,
     ArtifactsMode,
     CasUploadResult,
+    CronPreview,
     EvalResult,
     FunctionRef,
     FunctionRun,
@@ -30,6 +31,10 @@ from .types import (
     LimitsCapped,
     RunArtifact,
     SandboxTelemetry,
+    Schedule,
+    ScheduleLimits,
+    ScheduleList,
+    ScheduleRun,
     Secret,
     SecretList,
     SecretMode,
@@ -47,6 +52,7 @@ __all__ = [
     "AsyncSlice",
     "CasUploadResult",
     "ClientErrorCode",
+    "CronPreview",
     "EvalResult",
     "FunctionRef",
     "FunctionRun",
@@ -59,6 +65,11 @@ __all__ = [
     "LimitsCapped",
     "RunArtifact",
     "SandboxTelemetry",
+    "Schedule",
+    "ScheduleLimits",
+    "ScheduleList",
+    "ScheduleRun",
+    "SchedulesApi",
     "Secret",
     "SecretList",
     "SecretMode",

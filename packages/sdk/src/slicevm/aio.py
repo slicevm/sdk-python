@@ -14,16 +14,19 @@ from collections.abc import Sequence
 from types import TracebackType
 from typing import Any, Literal
 
-from .client import DEFAULT_TIMEOUT_MS, Slice
+from .client import DEFAULT_TIMEOUT_MS, UNSET, Slice
 from .remote import DEFAULT_BASE_URL
 from .types import (
     ArtifactsMode,
     CasUploadResult,
+    CronPreview,
     EvalResult,
     FunctionRunPage,
     InvokeResult,
     KeptArtifact,
     KeptArtifactPage,
+    Schedule,
+    ScheduleList,
     SecretList,
     SecretMode,
     SecretSetResult,
@@ -44,7 +47,7 @@ class AsyncFunctionsApi:
         limit: int | None = None,
         before: str | None = None,
         status: Literal["all", "ok", "failed", "stopped"] | None = None,
-        via: Literal["all", "http", "console", "mcp", "script"] | None = None,
+        via: Literal["all", "http", "console", "schedule", "mcp", "script"] | None = None,
     ) -> FunctionRunPage:
         return await asyncio.to_thread(
             self._client.functions.runs, name, limit=limit, before=before, status=status, via=via
@@ -94,6 +97,51 @@ class AsyncSecretsApi:
         return await asyncio.to_thread(self._client.secrets.delete, name, force=force)
 
 
+class AsyncSchedulesApi:
+    def __init__(self, client: Slice) -> None:
+        self._client = client
+
+    async def list(self, function: str | None = None) -> ScheduleList:
+        return await asyncio.to_thread(self._client.schedules.list, function)
+
+    async def create(
+        self,
+        function: str,
+        *,
+        cron: str,
+        input: Any = UNSET,
+        enabled: bool | None = None,
+        pause_after: int | None = None,
+    ) -> Schedule:
+        return await asyncio.to_thread(
+            self._client.schedules.create, function, cron=cron, input=input, enabled=enabled, pause_after=pause_after
+        )
+
+    async def update(
+        self,
+        schedule_id: str,
+        *,
+        cron: str | None = None,
+        input: Any = UNSET,
+        enabled: bool | None = None,
+        pause_after: int | None = None,
+    ) -> Schedule:
+        return await asyncio.to_thread(
+            self._client.schedules.update,
+            schedule_id,
+            cron=cron,
+            input=input,
+            enabled=enabled,
+            pause_after=pause_after,
+        )
+
+    async def delete(self, schedule_id: str) -> bool:
+        return await asyncio.to_thread(self._client.schedules.delete, schedule_id)
+
+    async def preview(self, cron: str) -> CronPreview:
+        return await asyncio.to_thread(self._client.schedules.preview, cron)
+
+
 class AsyncSlice:
     """The async client. Takes the same arguments as :class:`slicevm.Slice`; use ``async with``."""
 
@@ -118,6 +166,7 @@ class AsyncSlice:
         self.functions = AsyncFunctionsApi(self.sync)
         self.artifacts = AsyncArtifactsApi(self.sync)
         self.secrets = AsyncSecretsApi(self.sync)
+        self.schedules = AsyncSchedulesApi(self.sync)
 
     @property
     def mode(self) -> Literal["local", "remote"]:

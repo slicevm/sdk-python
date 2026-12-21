@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import builtins
+import json
 import os
 import re
 import threading
@@ -16,11 +17,14 @@ from .remote import DEFAULT_BASE_URL, RemoteBackend
 from .types import (
     ArtifactsMode,
     CasUploadResult,
+    CronPreview,
     EvalResult,
     FunctionRunPage,
     InvokeResult,
     KeptArtifact,
     KeptArtifactPage,
+    Schedule,
+    ScheduleList,
     SecretList,
     SecretMode,
     SecretSetResult,
@@ -31,6 +35,19 @@ _SECRET_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 MAX_SECRET_BYTES = 4096
 _FUNCTION_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
+_SCHEDULE_ID = re.compile(r"^sch_[a-z2-7]{16}$")
+MAX_CRON_LENGTH = 100
+MAX_SCHEDULE_INPUT_BYTES = 16 * 1024
+
+
+class _Unset:
+    """Marks an argument that was not passed (``None`` is a valid schedule input)."""
+
+    def __repr__(self) -> str:
+        return "UNSET"
+
+
+UNSET: Any = _Unset()
 
 
 def _function_name(name: object) -> str:
@@ -62,7 +79,7 @@ class FunctionsApi:
         limit: int | None = None,
         before: str | None = None,
         status: Literal["all", "ok", "failed", "stopped"] | None = None,
-        via: Literal["all", "http", "console", "mcp", "script"] | None = None,
+        via: Literal["all", "http", "console", "schedule", "mcp", "script"] | None = None,
     ) -> FunctionRunPage:
         """The function's run log, newest first, kept 30 days. Needs ``runs:read``. Not charged."""
         query = {"limit": limit, "before": before, "status": status, "via": via}
@@ -158,6 +175,101 @@ class SecretsApi:
         return self._client._remote("secrets.delete").delete_secret(_secret_name(name), bool(force))
 
 
+def _schedule_id(value: object) -> str:
+    if not isinstance(value, str) or not _SCHEDULE_ID.match(value):
+        raise SliceApiError("bad_request", f"{value!r} is not a schedule id (sch_...)")
+    return value
+
+
+def _cron(value: object) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > MAX_CRON_LENGTH:
+        raise SliceApiError("bad_request", f"cron must be a non-empty string of at most {MAX_CRON_LENGTH} characters")
+    return value
+
+
+def _schedule_payload(cron: object, input: Any, enabled: object, pause_after: object) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    if cron is not None:
+        payload["cron"] = _cron(cron)
+    if input is not UNSET:
+        try:
+            text = json.dumps(input, allow_nan=False)
+        except (TypeError, ValueError) as err:
+            raise SliceApiError("bad_request", f"input must be JSON: {err}") from err
+        if len(text.encode("utf-8")) > MAX_SCHEDULE_INPUT_BYTES:
+            raise SliceApiError("bad_request", "input is limited to 16 KB of JSON")
+        payload["input"] = input
+    if enabled is not None:
+        if not isinstance(enabled, bool):
+            raise SliceApiError("bad_request", "enabled must be True or False")
+        payload["enabled"] = enabled
+    if pause_after is not None:
+        if isinstance(pause_after, bool) or not isinstance(pause_after, int) or not 0 <= pause_after <= 100:
+            raise SliceApiError("bad_request", "pause_after must be a whole number from 0 (never pause) to 100")
+        payload["pauseAfter"] = pause_after
+    return payload
+
+
+class SchedulesApi:
+    """Function schedules on Slice Cloud (console keys): a cron in UTC with a fixed input.
+
+    Each run is an ordinary run of the function's live version: it counts toward the monthly runs
+    and shows in the run log with ``via="schedule"``. Plans: Free 1 schedule at most hourly, Pro 5
+    every 5 minutes, Growth 20 and Scale 50 every minute; past a limit the call fails with ``limit``.
+    None of these calls is charged.
+    """
+
+    def __init__(self, client: Slice) -> None:
+        self._client = client
+
+    def list(self, function: str | None = None) -> ScheduleList:
+        """Every schedule of the account, or one function's with the plan's ``limits``. Needs ``account:read``."""
+        fn = None if function is None else _function_name(function)
+        return self._client._remote("schedules.list").list_schedules(fn)
+
+    def create(
+        self,
+        function: str,
+        *,
+        cron: str,
+        input: Any = UNSET,
+        enabled: bool | None = None,
+        pause_after: int | None = None,
+    ) -> Schedule:
+        """Adds a schedule to a function. ``cron`` is five fields in UTC (or ``@hourly``, ``@daily``,
+        ``@weekly``, ``@monthly``); ``input`` is any JSON, at most 16 KB; ``pause_after`` failed runs
+        in a row turn it off (0 never, default 3). Needs ``functions:write``."""
+        fn = _function_name(function)
+        payload = _schedule_payload(_cron(cron), input, enabled, pause_after)
+        return self._client._remote("schedules.create").create_schedule(fn, payload)
+
+    def update(
+        self,
+        schedule_id: str,
+        *,
+        cron: str | None = None,
+        input: Any = UNSET,
+        enabled: bool | None = None,
+        pause_after: int | None = None,
+    ) -> Schedule:
+        """Changes what it is given and keeps the rest; ``input=None`` clears the input. Turning a
+        schedule on clears its failure count. Needs ``functions:write``."""
+        sid = _schedule_id(schedule_id)
+        payload = _schedule_payload(cron, input, enabled, pause_after)
+        if not payload:
+            raise SliceApiError("bad_request", "schedules.update needs cron, input, enabled or pause_after")
+        return self._client._remote("schedules.update").update_schedule(sid, payload)
+
+    def delete(self, schedule_id: str) -> bool:
+        """Deletes a schedule; False when it did not exist. Needs ``functions:write``."""
+        return self._client._remote("schedules.delete").delete_schedule(_schedule_id(schedule_id))
+
+    def preview(self, cron: str) -> CronPreview:
+        """The cron in words, its next three runs and whether the plan allows it. Not stored.
+        Needs ``account:read``."""
+        return self._client._remote("schedules.preview").preview_cron(_cron(cron))
+
+
 class Slice:
     """A Slice client.
 
@@ -201,6 +313,7 @@ class Slice:
         self.functions = FunctionsApi(self)
         self.artifacts = ArtifactsApi(self)
         self.secrets = SecretsApi(self)
+        self.schedules = SchedulesApi(self)
 
     @property
     def mode(self) -> Literal["local", "remote"]:
