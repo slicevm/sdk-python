@@ -6,13 +6,14 @@ Usage:
       --from dist-bin --out dist [--strict]
 
 ``--from`` holds one directory per Rust triple with the binary inside
-(``dist-bin/x86_64-unknown-linux-gnu/slice``), as the release workflow arranges its artifacts.
-Each target in packages/platforms.json becomes one wheel, its platform tag read from the binary:
+(``dist-bin/x86_64-unknown-linux-gnu/slice``), as scripts/pypi/fetch_runtime_assets.sh lays out
+the runtime release binaries. Each target in packages/platforms.json becomes one wheel, its
+platform tag read from the binary:
 
-- Linux: ``manylinux_2_<N>_x86_64`` where 2.N is the newest GLIBC version the binary needs
-  (from its ELF version-needs table), so pip never installs it on an older glibc.
+- Linux: ``manylinux_2_<N>_<x86_64|aarch64>`` where 2.N is the newest GLIBC version the binary
+  needs (from its ELF version-needs table), so pip never installs it on an older glibc.
 - macOS: ``macosx_<major>_<minor>_<arch>`` from the binary's LC_BUILD_VERSION minimum.
-- Windows: ``win_amd64``.
+- Windows: ``win_amd64`` or ``win_arm64``.
 
 The binary is stored at mode 0755 and its CPU is checked against the target. The base wheel is
 kept as the fallback for platforms without a binary. ``--strict`` fails when a target's binary is
@@ -40,13 +41,19 @@ ZIP_DATE = (2026, 1, 1, 0, 0, 0)
 # ---------------------------------------------------------------------------------------------
 
 
-def elf_glibc(data: bytes) -> tuple[int, int]:
+ELF_MACHINES = {62: "x86_64", 183: "arm64"}  # EM_X86_64, EM_AARCH64
+PE_MACHINES = {0x8664: "x86_64", 0xAA64: "arm64"}  # IMAGE_FILE_MACHINE_AMD64, _ARM64
+MANYLINUX_ARCH = {"x86_64": "x86_64", "arm64": "aarch64"}
+WINDOWS_TAG = {"x86_64": "win_amd64", "arm64": "win_arm64"}
+
+
+def elf_glibc(data: bytes, want_cpu: str = "x86_64") -> tuple[int, int]:
     """Newest ``GLIBC_x.y`` in an ELF64 little-endian binary's version-needs section."""
     if data[:4] != b"\x7fELF" or data[4] != 2 or data[5] != 1:
         raise ValueError("not an ELF64 little-endian binary")
     machine = struct.unpack_from("<H", data, 18)[0]
-    if machine != 62:  # EM_X86_64
-        raise ValueError(f"ELF machine {machine} is not x86_64")
+    if ELF_MACHINES.get(machine) != want_cpu:
+        raise ValueError(f"ELF machine {machine} is not {want_cpu}")
     shoff = struct.unpack_from("<Q", data, 0x28)[0]
     shentsize, shnum = struct.unpack_from("<HH", data, 0x3A)
     sections = [struct.unpack_from("<IIQQQQIIQQ", data, shoff + i * shentsize) for i in range(shnum)]
@@ -97,18 +104,20 @@ def macho_min(data: bytes, want_cpu: str) -> tuple[int, int]:
     raise ValueError("no minimum macOS version load command")
 
 
-def pe_check(data: bytes) -> None:
+def pe_check(data: bytes, want_cpu: str = "x86_64") -> None:
     if data[:2] != b"MZ":
         raise ValueError("not a PE binary")
     pe = struct.unpack_from("<I", data, 0x3C)[0]
-    if data[pe : pe + 4] != b"PE\0\0" or struct.unpack_from("<H", data, pe + 4)[0] != 0x8664:
-        raise ValueError("PE machine is not x86_64")
+    if data[pe : pe + 4] != b"PE\0\0":
+        raise ValueError("not a PE binary")
+    if PE_MACHINES.get(struct.unpack_from("<H", data, pe + 4)[0]) != want_cpu:
+        raise ValueError(f"PE machine is not {want_cpu}")
 
 
 def platform_tag(target: dict[str, str], data: bytes) -> str:
     if target["os"] == "linux":
-        major, minor = elf_glibc(data)
-        return f"manylinux_{major}_{minor}_x86_64"
+        major, minor = elf_glibc(data, target["cpu"])
+        return f"manylinux_{major}_{minor}_{MANYLINUX_ARCH[target['cpu']]}"
     if target["os"] == "darwin":
         major, minor = macho_min(data, target["cpu"])
         if major >= 11:
@@ -116,8 +125,8 @@ def platform_tag(target: dict[str, str], data: bytes) -> str:
             major, minor = (major + 1, 0) if minor else (major, 0)
         return f"macosx_{major}_{minor}_{target['cpu']}"
     if target["os"] == "win32":
-        pe_check(data)
-        return "win_amd64"
+        pe_check(data, target["cpu"])
+        return WINDOWS_TAG[target["cpu"]]
     raise ValueError(f"unknown os {target['os']}")
 
 

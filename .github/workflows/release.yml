@@ -3,9 +3,12 @@ name: release
 # Publishes the versions committed on main to PyPI. There are two groups
 # (scripts/pypi/sync_versions.py):
 #
-# - runtime: slicevm-cli, at the runtime version. When that version is not on PyPI yet, the binary
-#   is built for every target in packages/platforms.json from the runtime repository's release tag
-#   v<version> and packed into one wheel per platform, plus a fallback wheel without a binary.
+# - runtime: slicevm-cli, at the runtime version. When that version is not on PyPI yet, the binaries
+#   come from the runtime's GitHub release v<version>: for every target in packages/platforms.json
+#   the asset is downloaded and checked (SHA-256, a build attestation from slicevm/slice's release
+#   workflow at that tag, the glibc baseline on Linux), run on a runner of its own platform, and
+#   packed into one wheel per platform, plus a fallback wheel without a binary. Nothing is
+#   compiled here.
 # - libs: slicevm, slicevm-mcp, slicevm-langchain, slicevm-openai-agents, at their own version on
 #   the same release line. A libs-only release builds no binaries and tests against the published
 #   runtime release.
@@ -62,57 +65,72 @@ jobs:
             echo "slicevm-cli $version is on PyPI; releasing libs $libs only"
           fi
 
-  build:
-    # Only when slicevm-cli's version is not on PyPI yet. The same runners as the npm release.
+  fetch:
+    # Only when slicevm-cli's version is not on PyPI yet. Downloads and checks the runtime release
+    # assets (scripts/pypi/fetch_runtime_assets.sh); compiles nothing.
     needs: version
     if: needs.version.outputs.binaries == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Download and check the runtime release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          bash scripts/pypi/fetch_runtime_assets.sh "$VERSION" dist-bin
+          find dist-bin -type f
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runtime-bin
+          path: dist-bin/
+          if-no-files-found: error
+
+  check:
+    # Runs each fetched binary on its own platform before anything is packed. The Linux runners
+    # are Ubuntu 22.04, the glibc 2.35 baseline. One entry per target in packages/platforms.json.
+    needs: [version, fetch]
     strategy:
       fail-fast: true
       matrix:
         include:
-          - triple: x86_64-unknown-linux-gnu
-            os: ubuntu-22.04 # oldest supported glibc runner: the wheel's manylinux tag follows the binary
-            exe: slice
-          - triple: aarch64-apple-darwin
-            os: macos-15
-            exe: slice
-          - triple: x86_64-apple-darwin
-            os: macos-15-intel # native Intel runner, so the version check runs the binary as built
-            exe: slice
-          - triple: x86_64-pc-windows-msvc
-            os: windows-2022
-            exe: slice.exe
+          - { triple: x86_64-unknown-linux-gnu, os: ubuntu-22.04, exe: slice }
+          - { triple: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, exe: slice }
+          - { triple: aarch64-apple-darwin, os: macos-15, exe: slice }
+          - { triple: x86_64-apple-darwin, os: macos-15-intel, exe: slice }
+          - { triple: x86_64-pc-windows-msvc, os: windows-2025, exe: slice.exe }
+          - { triple: aarch64-pc-windows-msvc, os: windows-11-arm, exe: slice.exe }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - name: Check out runtime
-        uses: actions/checkout@v7
-        with:
-          repository: slicevm/slice
-          ref: v${{ needs.version.outputs.version }}
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          targets: ${{ matrix.triple }}
-      # No build cache: release builds start clean, so nothing a build writes can feed a later release.
-      - name: Build
-        run: cargo build --release --locked -p slice-cli --target ${{ matrix.triple }}
-      - name: Check version
+    timeout-minutes: 10
+    defaults:
+      run:
         shell: bash
-        run: |
-          out="$(./target/${{ matrix.triple }}/release/${{ matrix.exe }} --version)"
-          echo "$out"
-          echo "$out" | grep -q "v${{ needs.version.outputs.version }}" || { echo "binary version does not match ${{ needs.version.outputs.version }}"; exit 1; }
-      - uses: actions/upload-artifact@v7
+    steps:
+      - uses: actions/download-artifact@v8
         with:
-          name: slice-${{ matrix.triple }}
-          path: target/${{ matrix.triple }}/release/${{ matrix.exe }}
-          if-no-files-found: error
+          name: runtime-bin
+          path: dist-bin
+      - name: Run the binary
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          BIN: dist-bin/${{ matrix.triple }}/${{ matrix.exe }}
+        run: |
+          chmod +x "$BIN"
+          out="$("$BIN" --version)"
+          echo "$out on $RUNNER_OS $RUNNER_ARCH"
+          echo "$out" | grep -q "v$VERSION" || { echo "binary version does not match $VERSION"; exit 1; }
+          printf 'const xs: number[] = [1, 2, 3];\nconsole.log("sum", xs.reduce((a, b) => a + b, 0));\n' > app.ts
+          out="$("$BIN" run app.ts)"
+          echo "$out"
+          echo "$out" | grep -q "sum 6"
 
   verify:
     # Builds, tests and checks everything. Dry runs end here, so they need no approval.
-    needs: [version, build]
-    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    needs: [version, fetch, check]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.version.outputs.binaries != 'true' || (needs.fetch.result == 'success' && needs.check.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -127,13 +145,8 @@ jobs:
       - uses: actions/download-artifact@v8
         if: needs.version.outputs.binaries == 'true'
         with:
+          name: runtime-bin
           path: dist-bin
-          pattern: slice-*
-      - name: Arrange binaries as dist-bin/<triple>/slice[.exe]
-        if: needs.version.outputs.binaries == 'true'
-        run: |
-          for d in dist-bin/slice-*; do mv "$d" "dist-bin/${d#dist-bin/slice-}"; done
-          find dist-bin -type f
       - run: uv sync --locked
       - run: uv run python scripts/pypi/sync_versions.py --check
       - name: Build the libraries (wheel and sdist) and the slicevm-cli base wheel
