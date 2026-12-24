@@ -9,12 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import builtins
+import inspect
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from types import TracebackType
 from typing import Any, Literal
 
-from .client import DEFAULT_TIMEOUT_MS, UNSET, Slice
+from .client import DEFAULT_TIMEOUT_MS, UNSET, HostCallHandler, Slice
 from .remote import DEFAULT_BASE_URL
 from .types import (
     ArtifactsMode,
@@ -142,6 +143,25 @@ class AsyncSchedulesApi:
         return await asyncio.to_thread(self._client.schedules.preview, cron)
 
 
+def _on_loop(handler: Any, loop: asyncio.AbstractEventLoop) -> Any:
+    """Runs a coroutine handler on ``loop`` (the caller's) from the host call's thread, so it can
+    share that loop's clients and sessions. Plain functions run on the host call's thread."""
+    if not callable(handler):
+        return handler  # Rejected by Slice.eval_sandbox with bad_request.
+
+    def call(payload: Any) -> Any:
+        result = handler(payload)
+        if inspect.isawaitable(result):
+            return asyncio.run_coroutine_threadsafe(_awaited(result), loop).result()
+        return result
+
+    return call
+
+
+async def _awaited(value: Any) -> Any:
+    return await value
+
+
 class AsyncSlice:
     """The async client. Takes the same arguments as :class:`slicevm.Slice`; use ``async with``."""
 
@@ -186,7 +206,12 @@ class AsyncSlice:
         artifacts: ArtifactsMode | None = None,
         cas_digest: str | None = None,
         secrets: Sequence[str] | None = None,
+        host_calls: Mapping[str, HostCallHandler] | None = None,
     ) -> EvalResult:
+        """As :meth:`Slice.eval_sandbox`. Coroutine handlers in ``host_calls`` run on this event loop."""
+        if host_calls is not None and isinstance(host_calls, Mapping):
+            loop = asyncio.get_running_loop()
+            host_calls = {name: _on_loop(handler, loop) for name, handler in host_calls.items()}
         return await asyncio.to_thread(
             self.sync.eval_sandbox,
             code,
@@ -200,6 +225,7 @@ class AsyncSlice:
             artifacts=artifacts,
             cas_digest=cas_digest,
             secrets=secrets,
+            host_calls=host_calls,
         )
 
     async def upload_cas(self, data: bytes | bytearray | memoryview) -> CasUploadResult:

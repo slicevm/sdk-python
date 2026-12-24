@@ -225,6 +225,13 @@ def test_empty_code_and_closed_clients_are_rejected(fake_api: FakeApi) -> None:
     assert fake_api.calls == []
 
 
+def test_host_calls_are_local_only_and_send_no_request(fake_api: FakeApi) -> None:
+    with pytest.raises(SliceApiError) as err:
+        client(fake_api).eval_sandbox("1", host_calls={"a": lambda p: 1})
+    assert err.value.code == "unsupported"
+    assert fake_api.calls == []
+
+
 def test_artifacts_option_is_sent_and_inline_files_decode(fake_api: FakeApi) -> None:
     data = base64.b64encode(b"a,b\n1,2\n").decode()
     body = {

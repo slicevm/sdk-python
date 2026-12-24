@@ -3,10 +3,12 @@ stdio, requests matched by id. The same behavior as the local backend of ``@slic
 
 from __future__ import annotations
 
+import asyncio
 import atexit
 import base64
 import contextlib
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -16,6 +18,7 @@ import sys
 import tempfile
 import threading
 import weakref
+from collections.abc import Awaitable, Callable, Mapping
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from pathlib import Path
@@ -24,6 +27,8 @@ from typing import Any
 from ._version import __version__
 from .errors import SliceApiError
 from .types import EvalResult
+
+HostCalls = Mapping[str, Callable[[Any], Any]]
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 STDERR_TAIL_CHARS = 4096
@@ -87,7 +92,9 @@ class _McpSession:
         except OSError as err:
             raise SliceApiError("local_runtime_error", f"failed to start {binary}: {err}") from err
         _live.add(self._child)
-        self._pending: dict[int, Future[Any]] = {}
+        # Insertion order is write order (see request), so the first entry is the request the
+        # server is running: it runs one at a time, in the order they arrive.
+        self._pending: dict[int, tuple[Future[Any], HostCalls | None]] = {}
         self._lock = threading.Lock()
         self._write_lock = threading.Lock()
         self._next_id = 1
@@ -114,14 +121,17 @@ class _McpSession:
         self._send({"jsonrpc": "2.0", "method": "notifications/initialized"})
 
     def _send(self, message: dict[str, Any]) -> None:
-        line = (json.dumps(message, separators=(",", ":")) + "\n").encode("utf-8")
+        with self._write_lock:
+            self._write(json.dumps(message, separators=(",", ":")))
+
+    def _write(self, text: str) -> None:
+        """Writes one line; the caller holds ``_write_lock``."""
         stdin = self._child.stdin
         if stdin is None:
             raise SliceApiError("local_runtime_error", "slice mcp is not running")
         try:
-            with self._write_lock:
-                stdin.write(line)
-                stdin.flush()
+            stdin.write((text + "\n").encode("utf-8"))
+            stdin.flush()
         except OSError as err:
             # EPIPE after the child died; the reader reports the exit to every waiter.
             raise SliceApiError("local_runtime_error", f"slice mcp is not running: {err}") from err
@@ -136,12 +146,20 @@ class _McpSession:
                 msg = json.loads(line)
             except ValueError:
                 continue  # Not a JSON-RPC frame.
-            if not isinstance(msg, dict) or not isinstance(msg.get("id"), int):
+            if not isinstance(msg, dict):
+                continue
+            if isinstance(msg.get("method"), str):
+                rid = msg.get("id")
+                if isinstance(rid, (str, int)) and not isinstance(rid, bool):
+                    self._on_server_request(msg)
+                continue  # Notifications from the server are not used.
+            if not isinstance(msg.get("id"), int):
                 continue
             with self._lock:
-                fut = self._pending.pop(msg["id"], None)
-            if fut is None:
+                entry = self._pending.pop(msg["id"], None)
+            if entry is None:
                 continue
+            fut = entry[0]
             err = msg.get("error")
             if isinstance(err, dict):
                 fut.set_exception(
@@ -154,6 +172,56 @@ class _McpSession:
         tail = self._stderr_tail.strip()
         self._fail(f"slice mcp exited (code {code}){': ' + tail if tail else ''}")
 
+    def _on_server_request(self, msg: dict[str, Any]) -> None:
+        """Answers a ``slice/hostCall`` (runtime 0.18.2). It belongs to the oldest open request, the
+        one the server is running, which blocks until the reply arrives. The handler runs on its own
+        thread so a slow one never holds up this reader."""
+        rid = msg["id"]
+
+        def reply(body: dict[str, Any]) -> None:
+            if self._exited:
+                return  # The run timed out or the process died; nothing is waiting.
+            try:
+                text = json.dumps({"jsonrpc": "2.0", "id": rid, **body}, separators=(",", ":"), allow_nan=False)
+            except (TypeError, ValueError) as err:
+                text = json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": rid,
+                        "error": {"code": -32000, "message": f"host call result is not JSON: {err}"},
+                    }
+                )
+            with contextlib.suppress(SliceApiError), self._write_lock:
+                self._write(text)
+
+        if msg["method"] != "slice/hostCall":
+            reply({"error": {"code": -32601, "message": f"method not found: {msg['method']}"}})
+            return
+        raw_params = msg.get("params")
+        params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
+        raw_name = params.get("name")
+        name: str = raw_name if isinstance(raw_name, str) else ""
+        with self._lock:
+            first = next(iter(self._pending.values()), None)
+        handlers = first[1] if first is not None else None
+        handler = handlers.get(name) if handlers is not None and name in handlers else None
+        if handler is None:
+            reply({"error": {"code": -32601, "message": f"no host call handler named {json.dumps(name)}"}})
+            return
+        payload = params.get("payload")
+
+        def run() -> None:
+            try:
+                result = handler(payload)
+                if inspect.isawaitable(result):
+                    result = asyncio.run(_awaited(result))
+            except Exception as err:  # Every handler error goes back to the code.
+                reply({"error": {"code": -32000, "message": str(err) or type(err).__name__}})
+            else:
+                reply({"result": result})
+
+        threading.Thread(target=run, name="slice-host-call", daemon=True).start()
+
     def _read_stderr(self) -> None:
         stderr = self._child.stderr
         for raw in stderr or ():
@@ -163,7 +231,7 @@ class _McpSession:
         self._exited = True
         with self._lock:
             pending, self._pending = self._pending, {}
-        for fut in pending.values():
+        for fut, _ in pending.values():
             if not fut.done():
                 fut.set_exception(SliceApiError("local_runtime_error", message))
 
@@ -175,15 +243,24 @@ class _McpSession:
                 with contextlib.suppress(OSError):
                     self._child.stdin.close()
 
-    def request(self, method: str, params: Any, timeout_s: float) -> Any:
+    def request(self, method: str, params: Any, timeout_s: float, host_calls: HostCalls | None = None) -> Any:
         if self._exited:
             raise SliceApiError("local_runtime_error", "slice mcp is not running")
         fut: Future[Any] = Future()
-        with self._lock:
-            rid = self._next_id
-            self._next_id += 1
-            self._pending[rid] = fut
-        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        # One step under the write lock: ids, the order of _pending and the order on the pipe agree.
+        with self._write_lock:
+            with self._lock:
+                rid = self._next_id
+                self._next_id += 1
+                self._pending[rid] = (fut, host_calls)
+            try:
+                self._write(
+                    json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}, separators=(",", ":"))
+                )
+            except BaseException:
+                with self._lock:
+                    self._pending.pop(rid, None)
+                raise
         try:
             return fut.result(timeout=timeout_s)
         except FutureTimeout:
@@ -215,6 +292,10 @@ class _McpSession:
                 self._child.kill()
                 self._child.wait()
         self._exited = True
+
+
+async def _awaited(value: Awaitable[Any]) -> Any:
+    return await value
 
 
 def _parse_value(value: Any) -> Any:
@@ -383,6 +464,13 @@ class LocalBackend:
                 "unsupported",
                 "secrets are only supported by Slice Cloud; locally, use `slice run --secret=NAME@host`",
             )
+        host_calls: HostCalls | None = options.get("hostCalls") or None
+        if host_calls and options.get("deterministicSeed") is not None:
+            raise SliceApiError(
+                "unsupported",
+                "host_calls cannot be used with deterministic_seed: "
+                "the runtime refuses Slice.hostCall in deterministic runs",
+            )
         fuel = options.get("fuel")
         memory_kb = options.get("memoryKb")
         args: dict[str, Any] = {
@@ -399,6 +487,8 @@ class LocalBackend:
         for key in ("deterministicSeed", "checkpoints", "timeoutMs"):
             if options.get(key) is not None:
                 args[key] = options[key]
+        if host_calls:
+            args["hostCalls"] = list(host_calls)
         mode = options.get("artifacts", True)
         if mode not in (True, False, "inline", "none"):
             raise SliceApiError("unsupported", f"artifacts {mode!r} is not available in local mode; use True or False")
@@ -406,7 +496,9 @@ class LocalBackend:
         args["artifacts"] = mode is True or mode == "inline"
 
         session = self._get_session()
-        result = session.request("tools/call", {"name": "slice_eval_ts", "arguments": args}, self._timeout_s)
+        result = session.request(
+            "tools/call", {"name": "slice_eval_ts", "arguments": args}, self._timeout_s, host_calls
+        )
         content = result.get("content") if isinstance(result, dict) else None
         blocks: list[Any] = content if isinstance(content, list) else []
         first = blocks[0] if blocks else None

@@ -3,15 +3,19 @@ in slicevm/sdk. Skipped without a binary."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
+import threading
+import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from slicevm import Slice, SliceApiError, artifact_bytes, artifact_text, save_artifacts
+from slicevm import AsyncSlice, Slice, SliceApiError, artifact_bytes, artifact_text, save_artifacts
 
 from .conftest import BINARY, needs_binary, needs_runtime
 
@@ -194,6 +198,117 @@ def test_cloud_only_features_are_rejected(s: Slice) -> None:
     with pytest.raises(SliceApiError) as err:
         s.eval_sandbox("1", cas_digest="a" * 64)
     assert err.value.code == "unsupported"
+
+
+@needs_runtime("0.18.2")
+def test_host_calls_reach_named_handlers_and_return_their_results(s: Slice) -> None:
+    seen: list[tuple[str, Any]] = []
+
+    def lookup(payload: Any) -> Any:
+        seen.append(("lookup", payload))
+        time.sleep(0.02)
+        return {"id": payload["id"], "name": "Ada"}
+
+    async def add_later(payload: Any) -> Any:
+        await asyncio.sleep(0.01)
+        return payload["a"] + payload["b"]
+
+    def noop(payload: Any) -> None:
+        seen.append(("noop", payload))
+
+    res = s.eval_sandbox(
+        """const sum = await Slice.hostCall("add", { a: 2, b: 3 });
+           const user = await Slice.hostCall("tools/lookup", { id: 7 });
+           const none = await Slice.hostCall("noop");
+           return { sum, user, none };""",
+        host_calls={"add": add_later, "tools/lookup": lookup, "noop": noop},
+    )
+    assert res.ok is True, res
+    assert res.result == {"sum": 5, "user": {"id": 7, "name": "Ada"}, "none": None}
+    assert seen == [("lookup", {"id": 7}), ("noop", None)]
+
+
+@needs_runtime("0.18.2")
+def test_host_call_errors_and_unknown_names_reach_the_code_as_errors(s: Slice) -> None:
+    def fail(payload: Any) -> Any:
+        raise RuntimeError("quota exceeded")
+
+    res = s.eval_sandbox(
+        """const out = {};
+           try { await Slice.hostCall("fail", 1) } catch (e) { out.fail = e.message }
+           try { await Slice.hostCall("toString") } catch (e) { out.unknown = e.code }
+           try { await Slice.hostCall("odd") } catch (e) { out.odd = e.message }
+           try { await Slice.hostCall("nan") } catch (e) { out.nan = e.message }
+           return out;""",
+        host_calls={"fail": fail, "odd": lambda p: {1, 2}, "nan": lambda p: float("nan")},
+    )
+    assert res.ok is True, res
+    assert res.result["fail"] == "quota exceeded"
+    assert res.result["unknown"] == "ERR_SLICE_EXT_DENIED"
+    assert "host call result is not JSON" in res.result["odd"]
+    assert "host call result is not JSON" in res.result["nan"]
+    assert any("hostCall:toString" in d for d in res.denied_capabilities), res.denied_capabilities
+    # Without host_calls the code has no bridge at all.
+    plain = s.eval_sandbox('try { await Slice.hostCall("fail") } catch (e) { return e.code }')
+    assert plain.result == "ERR_SLICE_EXT_DENIED"
+
+
+@needs_runtime("0.18.2")
+def test_concurrent_runs_each_reach_their_own_host_calls(s: Slice) -> None:
+    def run(i: int) -> Any:
+        if i % 3 == 2:
+            return s.eval_sandbox(f"{i}").result
+
+        def who(payload: Any) -> str:
+            time.sleep(0.005 * (6 - i))
+            return f"run {i} got {payload}"
+
+        return s.eval_sandbox(f'return await Slice.hostCall("who", {i})', host_calls={"who": who}).result
+
+    with ThreadPoolExecutor(6) as pool:
+        results = list(pool.map(run, range(6)))
+    assert results == ["run 0 got 0", "run 1 got 1", 2, "run 3 got 3", "run 4 got 4", 5]
+
+
+@needs_runtime("0.18.2")
+def test_async_client_runs_coroutine_host_calls_on_its_own_loop() -> None:
+    async def main() -> tuple[Any, bool]:
+        loop = asyncio.get_running_loop()
+        same_loop = []
+
+        async def where(payload: Any) -> str:
+            same_loop.append(asyncio.get_running_loop() is loop)
+            await asyncio.sleep(0.01)
+            return f"async {payload}"
+
+        async with AsyncSlice(local=True, binary_path=BINARY, timeout_ms=20_000) as a:
+            res = await a.eval_sandbox('return await Slice.hostCall("where", "ok")', host_calls={"where": where})
+        return res.result, all(same_loop) and len(same_loop) == 1
+
+    assert asyncio.run(main()) == ("async ok", True)
+
+
+def test_host_calls_options_are_checked_before_the_run(s: Slice) -> None:
+    for bad in ({"a": 1}, {"a b": lambda p: 1}, [lambda p: 1]):
+        with pytest.raises(SliceApiError) as err:
+            s.eval_sandbox("1", host_calls=bad)  # type: ignore[arg-type]
+        assert err.value.code == "bad_request"
+    with pytest.raises(SliceApiError) as err:
+        s.eval_sandbox("1", host_calls={"a": lambda p: 1}, deterministic_seed=7)
+    assert err.value.code == "unsupported"
+
+
+@needs_runtime("0.18.2")
+def test_a_host_call_that_never_returns_is_bounded_by_the_client_timeout() -> None:
+    release = threading.Event()
+    try:
+        with Slice(local=True, binary_path=BINARY, timeout_ms=1500) as s:
+            with pytest.raises(SliceApiError) as err:
+                s.eval_sandbox('await Slice.hostCall("hang"); 1', host_calls={"hang": lambda p: release.wait(30)})
+            assert err.value.code == "timeout"
+            assert s.eval_sandbox("2").result == 2
+    finally:
+        release.set()
 
 
 def test_a_stuck_request_times_out_and_the_next_call_starts_a_new_process() -> None:

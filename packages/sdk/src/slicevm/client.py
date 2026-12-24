@@ -7,7 +7,7 @@ import json
 import os
 import re
 import threading
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from types import TracebackType
 from typing import Any, Literal
 
@@ -36,6 +36,29 @@ MAX_SECRET_BYTES = 4096
 _FUNCTION_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,62}$")
 _ID = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 _SCHEDULE_ID = re.compile(r"^sch_[a-z2-7]{16}$")
+_HOST_CALL_NAME = re.compile(r"^[A-Za-z0-9_.:/-]{1,128}$")
+
+HostCallHandler = Callable[[Any], Any]
+"""A function the code can call with ``Slice.hostCall(name, payload)`` in local mode (runtime
+0.18.2). It gets the payload the code sent (``None`` for none) and returns a JSON value; it may be a
+coroutine function."""
+
+
+def _check_host_calls(host_calls: Any) -> dict[str, HostCallHandler]:
+    if not isinstance(host_calls, Mapping):
+        raise SliceApiError("bad_request", "host_calls must be a mapping of name to function")
+    out: dict[str, HostCallHandler] = {}
+    for name, handler in host_calls.items():
+        if not isinstance(name, str) or not _HOST_CALL_NAME.fullmatch(name):
+            raise SliceApiError(
+                "bad_request", f"host_calls name {name!r} must be 1 to 128 letters, digits or _ . : / -"
+            )
+        if not callable(handler):
+            raise SliceApiError("bad_request", f"host_calls[{name!r}] must be callable")
+        out[name] = handler
+    return out
+
+
 MAX_CRON_LENGTH = 100
 MAX_SCHEDULE_INPUT_BYTES = 16 * 1024
 
@@ -343,6 +366,7 @@ class Slice:
         artifacts: ArtifactsMode | None = None,
         cas_digest: str | None = None,
         secrets: Sequence[str] | None = None,
+        host_calls: Mapping[str, HostCallHandler] | None = None,
     ) -> EvalResult:
         """Runs JavaScript or TypeScript in a fresh sandbox.
 
@@ -362,6 +386,13 @@ class Slice:
                 only). Each is ``process.env.NAME`` in the code and is sent only to the secret's own
                 hosts, which must also be in ``allow_net``. Needs a key with ``secrets:use`` or
                 ``secrets:use:<NAME>``.
+            host_calls: local mode only (runtime 0.18.2): functions the code may call by name with
+                ``Slice.hostCall(name, payload)``, over the ``slice mcp`` stdio pipe. Each gets the
+                payload (untrusted input from the code; ``None`` for none) and returns a JSON value,
+                which the code receives; an exception rejects the code's call with an ``Error``
+                carrying its message. Calls run one at a time on their own thread; the client's
+                ``timeout_ms`` bounds the run including time in handlers. Not with
+                ``deterministic_seed``. Slice Cloud raises ``unsupported``.
         """
         self._ensure_open()
         if not isinstance(code, str) or not code:
@@ -377,6 +408,7 @@ class Slice:
             "artifacts": artifacts,
             "casDigest": cas_digest,
             "secrets": list(secrets) if secrets is not None else None,
+            "hostCalls": _check_host_calls(host_calls) if host_calls is not None else None,
         }
         return self._backend.eval_sandbox(code, {k: v for k, v in options.items() if v is not None})
 

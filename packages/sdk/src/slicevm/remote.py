@@ -169,6 +169,11 @@ class RemoteBackend:
         )
 
     def eval_sandbox(self, code: str, options: dict[str, Any]) -> EvalResult:
+        if options.get("hostCalls") is not None:
+            raise SliceApiError(
+                "unsupported",
+                "host_calls run only in local mode (Slice(local=True)); Slice Cloud refuses Slice.hostCall",
+            )
         sandbox = {k: v for k, v in options.items() if k != "casDigest"}
         request: dict[str, Any] = {"code": code}
         if options.get("casDigest") is not None:
