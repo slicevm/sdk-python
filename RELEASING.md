@@ -31,16 +31,25 @@ packages/langchain/               LangChain tool on slicevm; langchain-core >=1,
 packages/openai-agents/           OpenAI Agents SDK tool on slicevm; openai-agents >=0.27,<1
 ```
 
-To add a target (for example `linux-arm64-gnu`): add it to `packages/platforms.json` (and the copy),
-add a matrix entry in `.github/workflows/release.yml`, a runner in `published-smoke.yml`, and its
-tag rule in `scripts/pypi/build_cli_wheels.py` if it is a new OS or CPU.
+The binaries are not compiled here: they are the runtime's GitHub release assets (slicevm/slice,
+tag `v<version>`), named by `asset` in `packages/platforms.json`.
+`scripts/pypi/fetch_runtime_assets.sh` downloads each one and checks its SHA-256, its build
+attestation (`gh attestation verify`, signed by slicevm/slice's `release.yml` at that tag) and, on
+Linux, that it needs no glibc newer than `glibc` (2.35). `ci` uses the same checks, through
+`download_runtime.sh`, for the binary it tests with.
+
+To add a target the runtime releases: add it to `packages/platforms.json` (with its `asset`; and
+the copy), add an entry to the `check` matrix in `.github/workflows/release.yml`, a runner in
+`published-smoke.yml`, and its tag rule in `scripts/pypi/build_cli_wheels.py` if it is a new OS
+or CPU. A new wheel of `slicevm-cli` needs no PyPI setup. linux-arm64-gnu
+(`manylinux_2_35_aarch64`) and win32-arm64-msvc (`win_arm64`) were added with runtime 0.18.2.
 
 ## Release
 
 The release workflow takes no version: it publishes the versions committed on `main` and skips
-files already on PyPI. When `slicevm-cli`'s version is not on PyPI yet, it builds that runtime tag
-`v<version>` for every target; otherwise it builds nothing and tests the libraries against the
-published runtime release. So the version bump comes first, through a pull request.
+files already on PyPI. When `slicevm-cli`'s version is not on PyPI yet, it packs that runtime
+release's binaries for every target; otherwise it packs no binaries and tests the libraries against
+the published runtime release. So the version bump comes first, through a pull request.
 
 **Libraries only** (a fix in the SDK, the MCP bridge, the integrations or their READMEs):
 
@@ -60,14 +69,17 @@ published runtime release. So the version bump comes first, through a pull reque
 **Running the release**
 
 1. Actions, `release`, Run workflow on `main`. `version` checks the committed versions and that the
-   runtime tag exists, and decides whether binaries are needed; `build` compiles the runtime without
-   a build cache on ubuntu-22.04, macos-15, macos-15-intel and windows-2022; `verify` packs the
+   runtime tag exists, and decides whether binaries are needed; `fetch` downloads and checks the
+   runtime release assets; `check` runs each binary on a runner of its own platform (Ubuntu 22.04
+   x64 and arm64, macOS arm64 and x64, Windows x64 and arm64: `--version` and a small
+   `slice run`); `verify` packs the
    wheels, tests against the binary from the Linux wheel, installs everything in a clean
    environment and runs it, and checks the files. Only then does `publish` wait for approval of the
    `pypi` environment (Review deployments). Rejecting it ends the run with nothing published.
    `dry_run=true` stops after `verify`; use it to test workflow changes.
 2. Run the `published-smoke` workflow with the runtime and libs versions: it installs from PyPI on
-   Linux, macOS arm64, macOS x64 and Windows and runs `slice`, a `slicevm[local]` eval and the
+   Linux x64 and arm64, macOS arm64 and x64, Windows x64 and arm64 and runs `slice`, a
+   `slicevm[local]` eval and the
    `slicevm-mcp` smoke test.
 
 ## MCP Registry
@@ -103,5 +115,6 @@ published with the next npm libs release.
 
 ## macOS signing
 
-Binaries installed by pip are not quarantined by Gatekeeper, but signing is still recommended. With
-an Apple Developer ID, add `codesign` and `xcrun notarytool` steps to the macOS build jobs.
+Binaries installed by pip are not quarantined by Gatekeeper, but signing is still recommended. The
+binaries come from the runtime release, so `codesign` and `xcrun notarytool` belong in the
+runtime's release workflow; the wheels then carry the signed binaries unchanged.

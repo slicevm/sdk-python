@@ -21,13 +21,16 @@ sys.path.insert(0, str(ROOT / "scripts" / "pypi"))
 import build_cli_wheels
 
 
-def test_manifest_lists_the_four_targets_and_matches_the_package_copy() -> None:
+def test_manifest_lists_the_six_targets_and_matches_the_package_copy() -> None:
     assert [t["target"] for t in supported_targets()] == [
         "linux-x64-gnu",
+        "linux-arm64-gnu",
         "darwin-arm64",
         "darwin-x64",
         "win32-x64-msvc",
+        "win32-arm64-msvc",
     ]
+    assert all(t["asset"].startswith("slice-") for t in supported_targets())
     root = json.loads((ROOT / "packages" / "platforms.json").read_text())
     assert root["targets"] == supported_targets()
 
@@ -93,7 +96,7 @@ def test_main_reports_a_missing_binary(monkeypatch: pytest.MonkeyPatch, capsys: 
 # ---------------------------------------------------------------------------------------------
 
 
-def fake_elf(glibc: list[str]) -> bytes:
+def fake_elf(glibc: list[str], machine: int = 62) -> bytes:
     """A minimal ELF64 with a .dynstr and a .gnu.version_r naming ``glibc`` versions."""
     strtab = b"\0libc.so.6\0" + b"".join(v.encode() + b"\0" for v in glibc)
     names = [strtab.index(v.encode()) for v in glibc]
@@ -108,7 +111,7 @@ def fake_elf(glibc: list[str]) -> bytes:
     sh_off = vn_off + len(verneed)
     header = bytearray(64)
     header[:6] = b"\x7fELF\x02\x01"
-    struct.pack_into("<H", header, 18, 62)
+    struct.pack_into("<H", header, 18, machine)
     struct.pack_into("<Q", header, 0x28, sh_off)
     struct.pack_into("<HH", header, 0x3A, 64, 3)
     null = bytes(64)
@@ -122,12 +125,12 @@ def fake_macho(cpu: int, minos: tuple[int, int]) -> bytes:
     return struct.pack("<IiiIIIII", 0xFEEDFACF, cpu, 0, 2, 1, len(lc), 0, 0) + lc
 
 
-def fake_pe() -> bytes:
+def fake_pe(machine: int = 0x8664) -> bytes:
     data = bytearray(0x80)
     data[:2] = b"MZ"
     struct.pack_into("<I", data, 0x3C, 0x40)
     data[0x40:0x44] = b"PE\0\0"
-    struct.pack_into("<H", data, 0x44, 0x8664)
+    struct.pack_into("<H", data, 0x44, machine)
     return bytes(data)
 
 
@@ -147,6 +150,19 @@ def test_platform_tags_come_from_the_binaries() -> None:
         build_cli_wheels.platform_tag(targets["darwin-x64"], fake_macho(0x01000007, (10, 12))) == "macosx_10_12_x86_64"
     )
     assert build_cli_wheels.platform_tag(targets["win32-x64-msvc"], fake_pe()) == "win_amd64"
+    assert (
+        build_cli_wheels.platform_tag(targets["linux-arm64-gnu"], fake_elf(["GLIBC_2.17", "GLIBC_2.35"], 183))
+        == "manylinux_2_35_aarch64"
+    )
+    assert build_cli_wheels.platform_tag(targets["win32-arm64-msvc"], fake_pe(0xAA64)) == "win_arm64"
+    with pytest.raises(ValueError, match="not arm64"):
+        build_cli_wheels.platform_tag(targets["linux-arm64-gnu"], fake_elf(["GLIBC_2.35"]))
+    with pytest.raises(ValueError, match="not x86_64"):
+        build_cli_wheels.platform_tag(targets["linux-x64-gnu"], fake_elf(["GLIBC_2.35"], 183))
+    with pytest.raises(ValueError, match="not arm64"):
+        build_cli_wheels.platform_tag(targets["win32-arm64-msvc"], fake_pe())
+    with pytest.raises(ValueError, match="not x86_64"):
+        build_cli_wheels.platform_tag(targets["win32-x64-msvc"], fake_pe(0xAA64))
     with pytest.raises(ValueError, match="not arm64"):
         build_cli_wheels.platform_tag(targets["darwin-arm64"], fake_macho(0x01000007, (11, 0)))
     with pytest.raises(ValueError, match="no GLIBC"):

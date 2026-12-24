@@ -172,12 +172,15 @@ Slice Cloud has a **free plan with 25,000 runs a month**, no card required. Pro 
 | Platform | Wheel |
 | :--- | :--- |
 | Linux x86_64 (glibc 2.35 or later) | `manylinux_2_35_x86_64` |
+| Linux arm64 (glibc 2.35 or later) | `manylinux_2_35_aarch64` |
 | macOS Apple Silicon | `macosx_11_0_arm64` |
 | macOS Intel | `macosx_10_12_x86_64` |
 | Windows x64 | `win_amd64` |
+| Windows arm64 | `win_arm64` |
 
-On anything else (Alpine and other musl Linux, Linux arm64) pip installs a fallback wheel without
-a binary that explains the options, including `SLICE_BINARY_PATH`. Slice Cloud mode works
+The binaries are the runtime's own release binaries, checked against their build attestations
+before they are packed. On anything else (Alpine and other musl Linux) pip installs a fallback
+wheel without a binary that explains the options, including `SLICE_BINARY_PATH`. Slice Cloud mode works
 everywhere Python runs. `slicevm-cli` has the runtime's version; the libraries have their own patch
 version on the same line ([RELEASING.md](RELEASING.md)). Every file is published from GitHub
 Actions with a PyPI attestation.
