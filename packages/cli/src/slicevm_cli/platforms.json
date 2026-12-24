@@ -1,11 +1,14 @@
 {
-  "$comment": "Single source of truth for the native targets: the same names and Rust triples as packages/platforms.json in slicevm/sdk. scripts/pypi/build_cli_wheels.py packs one slicevm-cli wheel per target; its platform tag comes from the binary (glibc or macOS minimum version). packages/cli/src/slicevm_cli/platforms.json is a copy (checked by sync_versions.py --check).",
+  "$comment": "Single source of truth for the native targets: the same names and Rust triples as packages/platforms.json in slicevm/sdk. scripts/pypi/build_cli_wheels.py packs one slicevm-cli wheel per target; its platform tag comes from the binary (glibc or macOS minimum version). `asset` is the runtime release asset (slicevm/slice, tag v<version>) the binary comes from; `glibc` is the newest glibc a Linux binary may require. packages/cli/src/slicevm_cli/platforms.json is a copy (checked by sync_versions.py --check).",
   "binaryName": "slice",
   "repository": "https://github.com/slicevm/sdk-python",
+  "glibc": "2.35",
   "targets": [
-    { "target": "linux-x64-gnu", "os": "linux", "cpu": "x86_64", "libc": "glibc", "rustTriple": "x86_64-unknown-linux-gnu", "binaryFile": "slice" },
-    { "target": "darwin-arm64", "os": "darwin", "cpu": "arm64", "rustTriple": "aarch64-apple-darwin", "binaryFile": "slice" },
-    { "target": "darwin-x64", "os": "darwin", "cpu": "x86_64", "rustTriple": "x86_64-apple-darwin", "binaryFile": "slice" },
-    { "target": "win32-x64-msvc", "os": "win32", "cpu": "x86_64", "rustTriple": "x86_64-pc-windows-msvc", "binaryFile": "slice.exe" }
+    { "target": "linux-x64-gnu", "os": "linux", "cpu": "x86_64", "libc": "glibc", "rustTriple": "x86_64-unknown-linux-gnu", "binaryFile": "slice", "asset": "slice-linux-x86_64.tar.gz" },
+    { "target": "linux-arm64-gnu", "os": "linux", "cpu": "arm64", "libc": "glibc", "rustTriple": "aarch64-unknown-linux-gnu", "binaryFile": "slice", "asset": "slice-linux-aarch64.tar.gz" },
+    { "target": "darwin-arm64", "os": "darwin", "cpu": "arm64", "rustTriple": "aarch64-apple-darwin", "binaryFile": "slice", "asset": "slice-macos-aarch64.tar.gz" },
+    { "target": "darwin-x64", "os": "darwin", "cpu": "x86_64", "rustTriple": "x86_64-apple-darwin", "binaryFile": "slice", "asset": "slice-macos-x86_64.tar.gz" },
+    { "target": "win32-x64-msvc", "os": "win32", "cpu": "x86_64", "rustTriple": "x86_64-pc-windows-msvc", "binaryFile": "slice.exe", "asset": "slice-windows-x86_64.zip" },
+    { "target": "win32-arm64-msvc", "os": "win32", "cpu": "arm64", "rustTriple": "aarch64-pc-windows-msvc", "binaryFile": "slice.exe", "asset": "slice-windows-aarch64.zip" }
   ]
 }

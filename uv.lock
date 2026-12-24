@@ -1971,7 +1971,7 @@ provides-extras = ["local"]
 
 [[package]]
 name = "slicevm-cli"
-version = "0.18.1"
+version = "0.18.2"
 source = { editable = "packages/cli" }
 
 [[package]]

@@ -49,12 +49,15 @@ fetches the newest version on its next run. Before 0.17.2, update with those com
 
 | Platform | Wheel tag |
 | :--- | :--- |
-| Linux x86_64 (glibc) | `manylinux_2_<glibc>_x86_64`, the newest glibc the binary needs |
+| Linux x86_64 (glibc) | `manylinux_2_<glibc>_x86_64`, the newest glibc the binary needs (2.35) |
+| Linux arm64 (glibc) | `manylinux_2_<glibc>_aarch64`, the newest glibc the binary needs (2.35) |
 | macOS Apple Silicon | `macosx_11_0_arm64` |
 | macOS Intel | `macosx_10_12_x86_64` |
 | Windows x64 | `win_amd64` |
+| Windows arm64 | `win_arm64` |
 
-Elsewhere (Alpine and other musl Linux, Linux arm64) pip installs a fallback wheel without a
+Each binary is the runtime's own release binary, checked against its build attestation before it
+is packed. Elsewhere (Alpine and other musl Linux) pip installs a fallback wheel without a
 binary, and `slice` prints the supported platforms and how to use your own build.
 
 ## Using your own binary
