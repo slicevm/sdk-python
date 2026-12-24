@@ -46,7 +46,7 @@ console are one call away: `slice.functions.invoke("sales_chart", {"region": "em
 ## API
 
 - `eval_sandbox(code, *, fuel, memory_kb, timeout_ms, allow_net, audit_egress, deterministic_seed,
-  checkpoints, artifacts, cas_digest, secrets)` returns an `EvalResult`: `ok`, `stdout`, `result`,
+  checkpoints, artifacts, cas_digest, secrets, host_calls)` returns an `EvalResult`: `ok`, `stdout`, `result`,
   `violation`, `exit_code`, `telemetry`, `limits`, `limits_capped`, `denied_capabilities`,
   `artifacts`, `skipped_artifacts`, `artifacts_not_kept`, `request_id`, `server_timing`, and
   `raw` (the JSON as the API sends it). On Slice Cloud a run that asks for nothing gets the
@@ -83,7 +83,7 @@ async with AsyncSlice() as slice:
 ```
 
 `AsyncSlice` takes the same arguments and has the same methods as coroutines. Each call runs the
-sync client in a worker thread.
+sync client in a worker thread; coroutine functions in `host_calls` run on your event loop.
 
 ### Artifacts
 
@@ -232,6 +232,8 @@ plus jitter, at most 5 s) or `Retry-After` when sent. Other errors are not retri
   `e.code` (`ERR_SLICE_NET_DENIED` and so on) that the code can catch.
 - **State within a run**: `Slice.kv` stores strings; `Slice.checkpoint()` and `Slice.restore(id)`
   roll back `Slice.kv` and the virtual file system (allowed unless `checkpoints=False`).
+- **Host calls**: `Slice.hostCall(name, payload)` reaches a function of your program in local mode
+  only (see "Host calls" below). Slice Cloud refuses it.
 
 ## Local mode
 
@@ -254,6 +256,47 @@ Slice Cloud:
 | `artifacts` | `True` or `False`; `"store"` raises `unsupported` |
 | `Slice.kv` | Shared by all calls of one client (Slice Cloud starts every run empty) |
 | `cas_digest`, `upload_cas`, `functions`, `artifacts.*`, `secrets`, `schedules` | Raise `unsupported` (for secrets locally: `slice run --env-file=.env --secret=NAME@host`) |
+| `host_calls` | Local only (runtime 0.18.2); Slice Cloud raises `unsupported` |
+
+### Host calls (local mode)
+
+With runtime 0.18.2 or newer, the code can call functions of your program by name, for example to
+reach your tools while the sandbox has no network access at all:
+
+```python
+from slicevm import Slice
+
+
+def search(payload):
+    query = payload["q"]  # Untrusted: validate before use.
+    return search_index(query)
+
+
+with Slice(local=True) as slice:
+    res = slice.eval_sandbox(
+        'const hits = await Slice.hostCall("search", { q: "slice" }); return hits.length;',
+        host_calls={"search": search},
+    )
+```
+
+- The call travels over the `slice mcp` stdio pipe; no host or port is opened, so `allow_net` can
+  stay empty.
+- Only the names you pass are callable. Any other name, and every name in a call without
+  `host_calls`, is refused inside the sandbox with `ERR_SLICE_EXT_DENIED` and listed in
+  `denied_capabilities`.
+- A handler gets one argument, the payload the code sent (`None` for none). It comes from the
+  code you are sandboxing, so validate it like any other untrusted input.
+- The return value goes back to the code as JSON (`None` becomes `null`). A handler may be a
+  coroutine function: the sync client runs it with `asyncio.run`, `AsyncSlice` on your event
+  loop. A value that is not JSON (a `set`, `nan`) and a raised exception reject the code's
+  `Slice.hostCall` with an `Error` carrying the message, so keep secrets out of exception messages.
+- Calls run one at a time (also under `Promise.all`), each on its own thread. The payload may be
+  up to 1 MiB and the result up to 2 MiB.
+- Time spent in a handler does not count against the run's own `timeout_ms` or fuel; the
+  client's `timeout_ms` (default 30,000) bounds the whole run. A handler that never returns ends
+  the call with a `timeout` error and the `slice mcp` process is restarted.
+- Not with `deterministic_seed` (raises `unsupported`): the runtime refuses host calls in
+  deterministic runs. Nested `Slice.evalSandbox` children cannot use them.
 
 ## Slice Cloud
 

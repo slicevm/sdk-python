@@ -11,7 +11,7 @@ slice binary, or on Slice Cloud (api.slicevm.com).
 from ._version import __version__
 from .aio import AsyncSlice
 from .artifacts import artifact_bytes, artifact_text, save_artifacts
-from .client import ArtifactsApi, FunctionsApi, SchedulesApi, SecretsApi, Slice
+from .client import ArtifactsApi, FunctionsApi, HostCallHandler, SchedulesApi, SecretsApi, Slice
 from .errors import ApiErrorCode, ClientErrorCode, SliceApiError, SliceErrorCode
 from .server_timing import parse_server_timing
 from .types import (
@@ -58,6 +58,7 @@ __all__ = [
     "FunctionRun",
     "FunctionRunPage",
     "FunctionsApi",
+    "HostCallHandler",
     "InvokeResult",
     "KeptArtifact",
     "KeptArtifactPage",
